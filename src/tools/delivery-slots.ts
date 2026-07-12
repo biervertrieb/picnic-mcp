@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getPicnicClient } from "./client.js";
+import { formatPrice } from "./utility.js";
 
 export function registerGetDeliverySlots(server: McpServer) {
   server.registerTool(
@@ -73,8 +74,4 @@ export function registerSetDeliverySlot(server: McpServer) {
       }
     },
   );
-}
-
-function formatPrice(cents: number): string {
-  return `\u20AC${(cents / 100).toFixed(2)}`;
 }
