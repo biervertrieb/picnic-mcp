@@ -19,15 +19,6 @@ export function registerPlaceOrder(server: McpServer) {
         try {
           const client = getPicnicClient();
 
-          // Get current cart for totals and items count
-          let itemCount = 0;
-          let totalCents = 0;
-          try {
-            const cart = await client.cart.getCart();
-            itemCount = cart.total_count;
-            totalCents = cart.checkout_total_price || cart.total_price;
-          } catch {}
-
           // Get delivery slot info from the confirmation response
           let slotInfo = "";
           try {
@@ -38,11 +29,29 @@ export function registerPlaceOrder(server: McpServer) {
               const end = new Date(slot.window_end);
               slotInfo = `\nDelivery: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
             }
-          } catch {}
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            text += `\n⚠️  Could not fetch delivery slot info: ${message}\n\n`;
+          }
+
+          // Fetch cart for item count and total (errors propagate if cart unavailable)
+          let itemCount = 0;
+          let totalPrice = "";
+          try {
+            const cart = await client.cart.getCart();
+            itemCount = cart.total_count;
+            totalPrice = formatPrice(cart.checkout_total_price || cart.total_price);
+          } catch (err) {
+            console.error(`Could not fetch cart for summary: ${err instanceof Error ? err.message : String(err)}`);
+          }
 
           let text = `Place order ${orderId}?\n`;
-          text += `Items: ${itemCount}\n`;
-          text += `Total: ${formatPrice(totalCents)}${slotInfo}\n\n`;
+          if (itemCount > 0 || totalPrice) {
+            text += `Items: ${itemCount}\n`;
+            text += `Total: ${totalPrice}${slotInfo}\n\n`;
+          } else {
+            text += `\n${slotInfo}\n\n`;
+          }
           text += `Reply 'confirm' to place this order.`;
 
           return { content: [{ type: "text", text }] };
