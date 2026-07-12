@@ -1,0 +1,31 @@
+{
+  "name": "picnic-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for the Picnic online supermarket API",
+  "main": "dist/index.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "get-auth-key": "tsx scripts/get-auth-key.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "picnic",
+    "supermarket"
+  ],
+  "author": "biervertrieb",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "dotenv": "^17.4.2",
+    "picnic-api": "^4.6.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2"
+  }
+}
