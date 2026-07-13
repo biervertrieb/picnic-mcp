@@ -1,11 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
+import type { AppContext } from "../context.js";
 import { formatPrice, logError, publicErrorMessage } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
 import { searchQuerySchema } from "./schemas.js";
 
-export function registerSearchProducts(server: McpServer) {
+export function registerSearchProducts(server: McpServer, context: AppContext) {
   server.registerTool(
     "search_products",
     {
@@ -33,8 +33,8 @@ export function registerSearchProducts(server: McpServer) {
     },
     async ({ query }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const results = await client.catalog.search(query);
 
         if (results.length === 0) {

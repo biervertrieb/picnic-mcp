@@ -1,10 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
-import {
-  consumeConfirmation,
-  createConfirmation,
-} from "./confirmations.js";
+import type { AppContext } from "../context.js";
 import {
   formatDate,
   formatPrice,
@@ -13,13 +9,8 @@ import {
   publicErrorMessage,
 } from "./utility.js";
 
-// Re-import SDK types for local annotations. These match the real API response shapes.
-import type {
-  Delivery,
-  DeliveryDetail,
-} from "picnic-api/lib/domains/delivery/types.js";
+import type { Delivery, DeliveryDetail } from "./client.js";
 import { getArticleQuantity } from "./cart-state.js";
-import { withDeliveryMutation } from "./mutation-coordinator.js";
 import { destructiveAnnotations, readOnlyAnnotations } from "./annotations.js";
 import { externalIdSchema } from "./schemas.js";
 
@@ -87,7 +78,7 @@ function assertCancellationEligible(detail: DeliveryDetail): void {
   }
 }
 
-export function registerGetDeliveries(server: McpServer) {
+export function registerGetDeliveries(server: McpServer, context: AppContext) {
   server.registerTool(
     "get_deliveries",
     {
@@ -127,8 +118,8 @@ export function registerGetDeliveries(server: McpServer) {
     },
     async ({ limit, status }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const deliveries: Delivery[] =
           await client.delivery.getDeliveries(status);
 
@@ -238,7 +229,7 @@ export function registerGetDeliveries(server: McpServer) {
   );
 }
 
-export function registerGetDeliveryDetails(server: McpServer) {
+export function registerGetDeliveryDetails(server: McpServer, context: AppContext) {
   server.registerTool(
     "get_delivery_details",
     {
@@ -259,8 +250,8 @@ export function registerGetDeliveryDetails(server: McpServer) {
     },
     async ({ deliveryId }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const detail: DeliveryDetail =
           await client.delivery.getDelivery(deliveryId);
         let text = `Delivery ${deliveryId}\n`;
@@ -377,7 +368,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
   );
 }
 
-export function registerCancelDelivery(server: McpServer) {
+export function registerCancelDelivery(server: McpServer, context: AppContext) {
   server.registerTool(
     "cancel_delivery",
     {
@@ -402,8 +393,8 @@ export function registerCancelDelivery(server: McpServer) {
     },
     async ({ deliveryId, confirmationToken }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
 
         if (!confirmationToken) {
           const detail: DeliveryDetail =
@@ -453,7 +444,7 @@ export function registerCancelDelivery(server: McpServer) {
             text += `Order ${order.id}: ${formatPrice(order.total_price)} (${totalItems} items)\n`;
           }
 
-          const confirmation = createConfirmation({
+          const confirmation = context.confirmations.create({
             operation: "cancel_delivery",
             targetId: deliveryId,
             state: getDeliveryState(detail),
@@ -472,10 +463,10 @@ export function registerCancelDelivery(server: McpServer) {
           };
         }
 
-        await withDeliveryMutation(async () => {
+        await context.mutations.withDelivery(async () => {
           const current = await client.delivery.getDelivery(deliveryId);
           assertCancellationEligible(current);
-          consumeConfirmation(confirmationToken, {
+          context.confirmations.consume(confirmationToken, {
             operation: "cancel_delivery",
             targetId: deliveryId,
             state: getDeliveryState(current),
@@ -526,7 +517,7 @@ export function registerCancelDelivery(server: McpServer) {
   );
 }
 
-export function registerTrackDelivery(server: McpServer) {
+export function registerTrackDelivery(server: McpServer, context: AppContext) {
   server.registerTool(
     "track_delivery",
     {
@@ -547,8 +538,8 @@ export function registerTrackDelivery(server: McpServer) {
     },
     async ({ deliveryId }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
 
         // Fetch position and scenario in parallel
         const [position, scenario] = await Promise.allSettled([

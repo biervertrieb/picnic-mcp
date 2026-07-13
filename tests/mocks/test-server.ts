@@ -1,3 +1,19 @@
+import type { AppContext } from "../../src/context.js";
+import type { PicnicClientInstance } from "../../src/tools/client.js";
+import { ConfirmationStore } from "../../src/tools/confirmations.js";
+import { MutationCoordinator } from "../../src/tools/mutation-coordinator.js";
+
+export function createTestContext(client: unknown): AppContext {
+  return {
+    picnic: {
+      validateAuth: async () => {},
+      getClient: () => client as PicnicClientInstance,
+    },
+    confirmations: new ConfirmationStore(),
+    mutations: new MutationCoordinator(),
+  };
+}
+
 /**
  * Helper for unit-testing MCP tool handlers.
  *

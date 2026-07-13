@@ -1,10 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
-import {
-  consumeConfirmation,
-  createConfirmation,
-} from "./confirmations.js";
+import type { AppContext } from "../context.js";
 import {
   formatDate,
   formatPrice,
@@ -12,11 +8,10 @@ import {
   logError,
   publicErrorMessage,
 } from "./utility.js";
-import { withCartMutation } from "./mutation-coordinator.js";
 import { destructiveAnnotations } from "./annotations.js";
 import { externalIdSchema } from "./schemas.js";
 
-export function registerPlaceOrder(server: McpServer) {
+export function registerPlaceOrder(server: McpServer, context: AppContext) {
   server.registerTool(
     "place_order",
     {
@@ -41,8 +36,8 @@ export function registerPlaceOrder(server: McpServer) {
     },
     async ({ orderId, confirmationToken }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
 
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
@@ -88,7 +83,7 @@ export function registerPlaceOrder(server: McpServer) {
             }
           }
 
-          const confirmation = createConfirmation({
+          const confirmation = context.confirmations.create({
             operation: "place_order",
             targetId: orderId,
             state: cart.state_token,
@@ -107,14 +102,14 @@ export function registerPlaceOrder(server: McpServer) {
           };
         }
 
-        const confirmation = await withCartMutation(async () => {
+        const confirmation = await context.mutations.withCart(async () => {
           const current = await client.cart.getCart();
           if (current.id !== orderId) {
             throw new Error(
               `Order ID ${orderId} does not match the current cart ${current.id}.`,
             );
           }
-          consumeConfirmation(confirmationToken, {
+          context.confirmations.consume(confirmationToken, {
             operation: "place_order",
             targetId: orderId,
             state: current.state_token,

@@ -1,13 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestServer } from "../mocks/test-server.js";
+import { createTestContext, createTestServer } from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
-
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { getPicnicClient } = await import("../../src/tools/client.js");
 
 import { registerAddToCart, registerRemoveFromCart, registerGetCart, registerClearCart } from "../../src/tools/cart.js";
 
@@ -38,13 +31,13 @@ describe("cart tools", () => {
           },
         }),
     );
-    (getPicnicClient as any).mockReturnValue(mockClient);
+    const context = createTestContext(mockClient);
 
     // Register all cart tools
-    registerGetCart(server as any);
-    registerAddToCart(server as any);
-    registerRemoveFromCart(server as any);
-    registerClearCart(server as any);
+    registerGetCart(server as any, context);
+    registerAddToCart(server as any, context);
+    registerRemoveFromCart(server as any, context);
+    registerClearCart(server as any, context);
   });
 
   describe("add_to_cart", () => {

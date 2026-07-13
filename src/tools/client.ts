@@ -1,7 +1,11 @@
 import PicnicClient from "picnic-api";
-import { config } from "../config.js";
+import { config, type AppConfig } from "../config.js";
 
-import type { Cart } from "picnic-api/lib/domains/cart/types.js";
+import type {
+  Cart,
+  OrderArticle,
+} from "picnic-api/lib/domains/cart/types.js";
+import type { QuantityDecorator } from "picnic-api/lib/types/common.js";
 import type {
   Delivery,
   DeliveryDetail,
@@ -10,9 +14,6 @@ import type {
 } from "picnic-api/lib/domains/delivery/types.js";
 import type { ProductDetails } from "picnic-api/lib/domains/catalog/types.js";
 
-let client: InstanceType<typeof PicnicClient> | null = null;
-let validationPromise: Promise<void> | null = null;
-let validatedAt = 0;
 const AUTH_VALIDATION_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const NON_CANCELLABLE_MUTATIONS = new Set([
@@ -49,11 +50,16 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<
   });
 }
 
-function createClient(authKey: string): InstanceType<typeof PicnicClient> {
+export type PicnicClientInstance = InstanceType<typeof PicnicClient>;
+
+function createClient(
+  authKey: string,
+  clientConfig: AppConfig,
+): PicnicClientInstance {
   const raw = new PicnicClient({
-    countryCode: config.countryCode,
+    countryCode: clientConfig.countryCode,
     authKey,
-    apiVersion: config.apiVersion,
+    apiVersion: clientConfig.apiVersion,
   });
   const proxies = new WeakMap<object, object>();
   const wrap = (target: object): object => {
@@ -76,56 +82,73 @@ function createClient(authKey: string): InstanceType<typeof PicnicClient> {
     proxies.set(target, proxy);
     return proxy;
   };
-  return wrap(raw) as InstanceType<typeof PicnicClient>;
+  return wrap(raw) as PicnicClientInstance;
 }
 
-export async function validateAuth(): Promise<void> {
-  if (client && Date.now() - validatedAt < AUTH_VALIDATION_TTL_MS) return;
-  if (validationPromise) return validationPromise;
+export interface PicnicAccess {
+  validateAuth(): Promise<void>;
+  getClient(): PicnicClientInstance;
+}
 
-  const authKey = config.authKey;
-  if (!authKey) {
-    throw new Error(
-      "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
-    );
-  }
+export class PicnicGateway implements PicnicAccess {
+  private client: PicnicClientInstance | null = null;
+  private validationPromise: Promise<void> | null = null;
+  private validatedAt = 0;
 
-  validationPromise = (async () => {
-    const candidate = createClient(authKey);
-    try {
-      await candidate.cart.getCart();
-      client = candidate;
-      validatedAt = Date.now();
-    } catch (err) {
-      client = null;
-      validatedAt = 0;
-      const message = err instanceof Error ? err.message : String(err);
-      if (/401|403|unauthorized|invalid|expired|token/i.test(message)) {
-        throw new Error(
-          "Your Picnic auth key has expired or is invalid. Please run 'npm run get-auth-key' to refresh it.",
-        );
-      }
-      throw err;
-    } finally {
-      validationPromise = null;
+  constructor(private readonly clientConfig: AppConfig = config) {}
+
+  async validateAuth(): Promise<void> {
+    if (
+      this.client &&
+      Date.now() - this.validatedAt < AUTH_VALIDATION_TTL_MS
+    ) {
+      return;
     }
-  })();
-  return validationPromise;
-}
+    if (this.validationPromise) return this.validationPromise;
 
-export function getPicnicClient(): InstanceType<typeof PicnicClient> {
-  if (client) return client;
-  // Synchronous check — validateAuth() performs the async probe.
-  if (!config.authKey) {
-    throw new Error(
-      "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
-    );
+    const authKey = this.clientConfig.authKey;
+    if (!authKey) {
+      throw new Error(
+        "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
+      );
+    }
+
+    this.validationPromise = (async () => {
+      const candidate = createClient(authKey, this.clientConfig);
+      try {
+        await candidate.cart.getCart();
+        this.client = candidate;
+        this.validatedAt = Date.now();
+      } catch (err) {
+        this.client = null;
+        this.validatedAt = 0;
+        const message = err instanceof Error ? err.message : String(err);
+        if (/401|403|unauthorized|invalid|expired|token/i.test(message)) {
+          throw new Error(
+            "Your Picnic auth key has expired or is invalid. Please run 'npm run get-auth-key' to refresh it.",
+          );
+        }
+        throw err;
+      } finally {
+        this.validationPromise = null;
+      }
+    })();
+    return this.validationPromise;
   }
-  client = createClient(config.authKey);
-  return client;
+
+  getClient(): PicnicClientInstance {
+    if (this.client) return this.client;
+    if (!this.clientConfig.authKey) {
+      throw new Error(
+        "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
+      );
+    }
+    this.client = createClient(this.clientConfig.authKey, this.clientConfig);
+    return this.client;
+  }
 }
 
 // Re-export SDK types so individual tool files can import them directly.
-export type { Cart };
+export type { Cart, OrderArticle, QuantityDecorator };
 export type { Delivery, DeliveryDetail, DeliveryPosition, DeliveryScenario };
 export type { ProductDetails };

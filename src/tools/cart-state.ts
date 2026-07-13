@@ -1,8 +1,4 @@
-import type {
-  Cart,
-  OrderArticle,
-} from "picnic-api/lib/domains/cart/types.js";
-import type { QuantityDecorator } from "picnic-api/lib/types/common.js";
+import type { Cart, OrderArticle, QuantityDecorator } from "./client.js";
 
 export function getArticleQuantity(article: OrderArticle): number {
   const quantity = article.decorators?.find(

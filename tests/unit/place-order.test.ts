@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestServer } from "../mocks/test-server.js";
+import { createTestContext, createTestServer } from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
 
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { getPicnicClient } = await import("../../src/tools/client.js");
 import { registerPlaceOrder } from "../../src/tools/place-order.js";
 
 function getConfirmationToken(text: string): string {
@@ -55,8 +49,7 @@ describe("place_order", () => {
         getOrderStatus: vi.fn(),
       },
     };
-    (getPicnicClient as any).mockReturnValue(mockClient);
-    registerPlaceOrder(server as any);
+    registerPlaceOrder(server as any, createTestContext(mockClient));
   });
 
   it("returns a state-bound preview without placing the order", async () => {

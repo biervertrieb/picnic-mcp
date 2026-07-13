@@ -1,12 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
-import {
-  consumeConfirmation,
-  createConfirmation,
-} from "./confirmations.js";
+import type { AppContext } from "../context.js";
 import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
-import { withCartMutation } from "./mutation-coordinator.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError, publicErrorMessage } from "./utility.js";
 import {
@@ -15,7 +10,7 @@ import {
   readOnlyAnnotations,
 } from "./annotations.js";
 
-export function registerGetCart(server: McpServer) {
+export function registerGetCart(server: McpServer, context: AppContext) {
   server.registerTool(
     "get_cart",
     {
@@ -48,8 +43,8 @@ export function registerGetCart(server: McpServer) {
     },
     async () => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const cart = await client.cart.getCart();
 
         let text = `Cart ID: ${cart.id}\n`;
@@ -139,7 +134,7 @@ export function registerGetCart(server: McpServer) {
   );
 }
 
-export function registerAddToCart(server: McpServer) {
+export function registerAddToCart(server: McpServer, context: AppContext) {
   server.registerTool(
     "add_to_cart",
     {
@@ -167,9 +162,9 @@ export function registerAddToCart(server: McpServer) {
     },
     async ({ productId, quantity }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
-        const applied = await withCartMutation(async () => {
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
+        const applied = await context.mutations.withCart(async () => {
           const before = await client.cart.getCart();
           const beforeQuantity = getCartProductQuantity(before, productId);
           let after;
@@ -215,7 +210,7 @@ export function registerAddToCart(server: McpServer) {
   );
 }
 
-export function registerRemoveFromCart(server: McpServer) {
+export function registerRemoveFromCart(server: McpServer, context: AppContext) {
   server.registerTool(
     "remove_from_cart",
     {
@@ -251,8 +246,8 @@ export function registerRemoveFromCart(server: McpServer) {
     },
     async ({ productId, quantity, confirmationToken }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
 
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
@@ -272,7 +267,7 @@ export function registerRemoveFromCart(server: McpServer) {
             );
           }
 
-          const confirmation = createConfirmation({
+          const confirmation = context.confirmations.create({
             operation: "remove_from_cart",
             targetId: productId,
             quantity,
@@ -298,9 +293,9 @@ export function registerRemoveFromCart(server: McpServer) {
           };
         }
 
-        await withCartMutation(async () => {
+        await context.mutations.withCart(async () => {
           const current = await client.cart.getCart();
-          consumeConfirmation(confirmationToken, {
+          context.confirmations.consume(confirmationToken, {
             operation: "remove_from_cart",
             targetId: productId,
             quantity,
@@ -357,7 +352,7 @@ export function registerRemoveFromCart(server: McpServer) {
   );
 }
 
-export function registerClearCart(server: McpServer) {
+export function registerClearCart(server: McpServer, context: AppContext) {
   server.registerTool(
     "clear_cart",
     {
@@ -382,8 +377,8 @@ export function registerClearCart(server: McpServer) {
     },
     async ({ confirmationToken }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
 
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
@@ -401,7 +396,7 @@ export function registerClearCart(server: McpServer) {
             };
           }
 
-          const confirmation = createConfirmation({
+          const confirmation = context.confirmations.create({
             operation: "clear_cart",
             targetId: cart.id,
             state: cart.state_token,
@@ -427,10 +422,10 @@ export function registerClearCart(server: McpServer) {
         }
 
         let clearedCartId = "";
-        await withCartMutation(async () => {
+        await context.mutations.withCart(async () => {
           const current = await client.cart.getCart();
           clearedCartId = current.id;
-          consumeConfirmation(confirmationToken, {
+          context.confirmations.consume(confirmationToken, {
             operation: "clear_cart",
             targetId: current.id,
             state: current.state_token,

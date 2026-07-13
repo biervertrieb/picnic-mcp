@@ -1,12 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestServer } from "../mocks/test-server.js";
-
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { getPicnicClient } = await import("../../src/tools/client.js");
+import { createTestContext, createTestServer } from "../mocks/test-server.js";
 
 import { registerTrackDelivery } from "../../src/tools/deliveries.js";
 
@@ -22,9 +15,7 @@ describe("track_delivery", () => {
         getDeliveryScenario: vi.fn(),
       },
     };
-    (getPicnicClient as any).mockReturnValue(mockClient);
-
-    registerTrackDelivery(server as any);
+    registerTrackDelivery(server as any, createTestContext(mockClient));
   });
 
   describe("successful tracking", () => {

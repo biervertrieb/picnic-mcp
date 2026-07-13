@@ -31,3 +31,5 @@ export const config = {
   apiVersion: parsed.PICNIC_API_VERSION,
   ...regions[parsed.PICNIC_COUNTRY_CODE],
 } as const;
+
+export type AppConfig = typeof config;

@@ -18,26 +18,27 @@ import {
 import { registerGetProductDetails } from "./tools/get-product-details.js";
 import { registerPlaceOrder } from "./tools/place-order.js";
 import { registerSearchProducts } from "./tools/search-products.js";
+import { createAppContext, type AppContext } from "./context.js";
 
-export function createServer(): McpServer {
+export function createServer(context: AppContext = createAppContext()): McpServer {
   const server = new McpServer({
     name: "picnic-mcp",
     version: "1.0.0",
   });
 
-  registerSearchProducts(server);
-  registerGetProductDetails(server);
-  registerGetCart(server);
-  registerAddToCart(server);
-  registerRemoveFromCart(server);
-  registerClearCart(server);
-  registerGetDeliverySlots(server);
-  registerSetDeliverySlot(server);
-  registerPlaceOrder(server);
-  registerGetDeliveries(server);
-  registerGetDeliveryDetails(server);
-  registerCancelDelivery(server);
-  registerTrackDelivery(server);
+  registerSearchProducts(server, context);
+  registerGetProductDetails(server, context);
+  registerGetCart(server, context);
+  registerAddToCart(server, context);
+  registerRemoveFromCart(server, context);
+  registerClearCart(server, context);
+  registerGetDeliverySlots(server, context);
+  registerSetDeliverySlot(server, context);
+  registerPlaceOrder(server, context);
+  registerGetDeliveries(server, context);
+  registerGetDeliveryDetails(server, context);
+  registerCancelDelivery(server, context);
+  registerTrackDelivery(server, context);
 
   return server;
 }

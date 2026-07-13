@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createTestContext } from "../mocks/test-server.js";
+import { createServer } from "../../src/server.js";
 
 const mockClient = {
   catalog: {
@@ -18,20 +20,13 @@ const mockClient = {
   },
 };
 
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(() => mockClient),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { createServer } = await import("../../src/server.js");
-
 describe("MCP server", () => {
   let client: Client;
   let server: ReturnType<typeof createServer>;
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    server = createServer();
+    server = createServer(createTestContext(mockClient));
     client = new Client({ name: "integration-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();

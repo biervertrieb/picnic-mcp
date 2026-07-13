@@ -1,12 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestServer } from "../mocks/test-server.js";
-
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { getPicnicClient } = await import("../../src/tools/client.js");
+import { createTestContext, createTestServer } from "../mocks/test-server.js";
 
 import { registerGetDeliverySlots, registerSetDeliverySlot } from "../../src/tools/delivery-slots.js";
 
@@ -23,10 +16,10 @@ describe("delivery slots", () => {
         setDeliverySlot: vi.fn(),
       },
     };
-    (getPicnicClient as any).mockReturnValue(mockClient);
+    const context = createTestContext(mockClient);
 
-    registerGetDeliverySlots(server as any);
-    registerSetDeliverySlot(server as any);
+    registerGetDeliverySlots(server as any, context);
+    registerSetDeliverySlot(server as any, context);
   });
 
   describe("get_delivery_slots", () => {

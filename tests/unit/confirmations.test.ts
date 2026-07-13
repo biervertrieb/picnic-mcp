@@ -1,8 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  consumeConfirmation,
-  createConfirmation,
-} from "../../src/tools/confirmations.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmationStore } from "../../src/tools/confirmations.js";
 
 const action = {
   operation: "remove_from_cart",
@@ -12,6 +9,12 @@ const action = {
 };
 
 describe("confirmation store", () => {
+  let store: ConfirmationStore;
+
+  beforeEach(() => {
+    store = new ConfirmationStore();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -19,29 +22,39 @@ describe("confirmation store", () => {
   it("expires confirmations after five minutes", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    const { token } = createConfirmation(action);
+    const { token } = store.create(action);
     vi.advanceTimersByTime(5 * 60 * 1000 + 1);
 
-    expect(() => consumeConfirmation(token, action)).toThrow(
+    expect(() => store.consume(token, action)).toThrow(
       "invalid or expired",
     );
   });
 
   it("does not burn a token on argument mismatch", () => {
-    const { token } = createConfirmation(action);
+    const { token } = store.create(action);
 
     expect(() =>
-      consumeConfirmation(token, { ...action, quantity: 2 }),
+      store.consume(token, { ...action, quantity: 2 }),
     ).toThrow("does not match");
-    expect(() => consumeConfirmation(token, action)).not.toThrow();
+    expect(() => store.consume(token, action)).not.toThrow();
   });
 
   it("rejects replay after successful consumption", () => {
-    const { token } = createConfirmation(action);
-    consumeConfirmation(token, action);
+    const { token } = store.create(action);
+    store.consume(token, action);
 
-    expect(() => consumeConfirmation(token, action)).toThrow(
+    expect(() => store.consume(token, action)).toThrow(
       "invalid or expired",
     );
+  });
+
+  it("isolates confirmations between stores", () => {
+    const otherStore = new ConfirmationStore();
+    const { token } = store.create(action);
+
+    expect(() => otherStore.consume(token, action)).toThrow(
+      "invalid or expired",
+    );
+    expect(() => store.consume(token, action)).not.toThrow();
   });
 });

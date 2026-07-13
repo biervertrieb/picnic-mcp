@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestServer } from "../mocks/test-server.js";
+import { createTestContext, createTestServer } from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
 
-vi.mock("../../src/tools/client.js", () => ({
-  getPicnicClient: vi.fn(),
-  validateAuth: vi.fn().mockResolvedValue(undefined),
-}));
-
-const { getPicnicClient } = await import("../../src/tools/client.js");
 import { registerGetProductDetails } from "../../src/tools/get-product-details.js";
 import { registerSearchProducts } from "../../src/tools/search-products.js";
 
@@ -23,9 +17,9 @@ describe("catalog tools", () => {
         getProductDetails: vi.fn(),
       },
     };
-    (getPicnicClient as any).mockReturnValue(mockClient);
-    registerSearchProducts(server as any);
-    registerGetProductDetails(server as any);
+    const context = createTestContext(mockClient);
+    registerSearchProducts(server as any, context);
+    registerGetProductDetails(server as any, context);
   });
 
   it("returns actionable product IDs from search", async () => {

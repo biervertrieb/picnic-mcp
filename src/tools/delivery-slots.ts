@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
+import type { AppContext } from "../context.js";
 import {
   formatDate,
   formatPrice,
@@ -8,14 +8,13 @@ import {
   logError,
   publicErrorMessage,
 } from "./utility.js";
-import { withCartMutation } from "./mutation-coordinator.js";
 import {
   destructiveIdempotentAnnotations,
   readOnlyAnnotations,
 } from "./annotations.js";
 import { externalIdSchema } from "./schemas.js";
 
-export function registerGetDeliverySlots(server: McpServer) {
+export function registerGetDeliverySlots(server: McpServer, context: AppContext) {
   server.registerTool(
     "get_delivery_slots",
     {
@@ -42,8 +41,8 @@ export function registerGetDeliverySlots(server: McpServer) {
     },
     async () => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const result = await client.cart.getDeliverySlots();
 
         let text = `Available delivery slots:\n\n`;
@@ -121,7 +120,7 @@ export function registerGetDeliverySlots(server: McpServer) {
   );
 }
 
-export function registerSetDeliverySlot(server: McpServer) {
+export function registerSetDeliverySlot(server: McpServer, context: AppContext) {
   server.registerTool(
     "set_delivery_slot",
     {
@@ -141,9 +140,9 @@ export function registerSetDeliverySlot(server: McpServer) {
     },
     async ({ slotId }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
-        const cart = await withCartMutation(async () => {
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
+        const cart = await context.mutations.withCart(async () => {
           try {
             return await client.cart.setDeliverySlot(slotId);
           } catch (error) {

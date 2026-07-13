@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient, validateAuth } from "./client.js";
+import type { AppContext } from "../context.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError, publicErrorMessage } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
@@ -9,7 +9,7 @@ function cleanProductText(value: string): string {
   return value.replace(/#\([^)]+\)/g, "").trim().slice(0, 4000);
 }
 
-export function registerGetProductDetails(server: McpServer) {
+export function registerGetProductDetails(server: McpServer, context: AppContext) {
   server.registerTool(
     "get_product_details",
     {
@@ -38,8 +38,8 @@ export function registerGetProductDetails(server: McpServer) {
     },
     async ({ productId }) => {
       try {
-        await validateAuth();
-        const client = getPicnicClient();
+        await context.picnic.validateAuth();
+        const client = context.picnic.getClient();
         const details = await client.catalog.getProductDetails(productId);
 
         const price = formatPrice(details.displayPrice);
