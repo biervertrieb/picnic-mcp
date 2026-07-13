@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  shouldTimeoutRequest,
   withTimeout,
 } from "../../src/tools/client.js";
+import {
+  AuthenticationError,
+  RequestTimeoutError,
+  UpstreamError,
+  normalizeUpstreamError,
+} from "../../src/errors.js";
 
 describe("Picnic client utilities", () => {
   it("times out stalled requests", async () => {
@@ -15,12 +20,15 @@ describe("Picnic client utilities", () => {
     await expect(withTimeout(Promise.resolve("ok"), 100)).resolves.toBe("ok");
   });
 
-  it("does not apply response deadlines to non-cancellable mutations", () => {
-    expect(shouldTimeoutRequest("getCart")).toBe(true);
-    expect(shouldTimeoutRequest("addProductToCart")).toBe(false);
-    expect(shouldTimeoutRequest("clearCart")).toBe(false);
-    expect(shouldTimeoutRequest("setDeliverySlot")).toBe(false);
-    expect(shouldTimeoutRequest("confirmOrder")).toBe(false);
-    expect(shouldTimeoutRequest("cancelDelivery")).toBe(false);
+  it("normalizes upstream failures without broad invalid matching", () => {
+    expect(normalizeUpstreamError(new Error("401 unauthorized"))).toBeInstanceOf(
+      AuthenticationError,
+    );
+    expect(normalizeUpstreamError(new Error("network timeout"))).toBeInstanceOf(
+      RequestTimeoutError,
+    );
+    expect(normalizeUpstreamError(new Error("invalid product"))).toBeInstanceOf(
+      UpstreamError,
+    );
   });
 });

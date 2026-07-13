@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
-import { formatPrice, logError, publicErrorMessage } from "./utility.js";
+import { formatPrice, toolError } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
 import { searchQuerySchema } from "./schemas.js";
 
@@ -71,12 +71,7 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
           structuredContent,
         };
       } catch (err) {
-        logError("search_products", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [{ type: "text", text: `Search failed: ${message}` }],
-          isError: true,
-        };
+        return toolError("search_products", "Search failed", err);
       }
     },
   );

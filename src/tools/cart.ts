@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
+import { ActionError } from "../errors.js";
 import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
 import { sellingUnitIdSchema } from "./schemas.js";
-import { formatPrice, logError, publicErrorMessage } from "./utility.js";
+import { formatPrice, toolError } from "./utility.js";
 import {
   additiveAnnotations,
   destructiveAnnotations,
@@ -123,12 +124,7 @@ export function registerGetCart(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("get_cart", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [{ type: "text", text: `Failed to get cart: ${message}` }],
-          isError: true,
-        };
+        return toolError("get_cart", "Failed to get cart", err);
       }
     },
   );
@@ -182,7 +178,7 @@ export function registerAddToCart(server: McpServer, context: AppContext) {
           return getCartProductQuantity(after, productId) - beforeQuantity;
         });
         if (applied !== quantity) {
-          throw new Error(
+          throw new ActionError(
             `Picnic applied ${applied} instead of the requested ${quantity}.`,
           );
         }
@@ -197,14 +193,7 @@ export function registerAddToCart(server: McpServer, context: AppContext) {
           structuredContent: { productId, quantity, status: "added" as const },
         };
       } catch (err) {
-        logError("add_to_cart", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to add to cart: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError("add_to_cart", "Failed to add to cart", err);
       }
     },
   );
@@ -252,17 +241,17 @@ export function registerRemoveFromCart(server: McpServer, context: AppContext) {
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
           if (!cart.state_token) {
-            throw new Error("Picnic did not return a cart state token.");
+            throw new ActionError("Picnic did not return a cart state token.");
           }
           const article = cart.items
             .flatMap((line) => line.items)
             .find((item) => item.id === productId);
           if (!article) {
-            throw new Error(`Product ${productId} is not in the cart.`);
+            throw new ActionError(`Product ${productId} is not in the cart.`);
           }
           const availableQuantity = getCartProductQuantity(cart, productId);
           if (quantity > availableQuantity) {
-            throw new Error(
+            throw new ActionError(
               `Cannot remove ${quantity}; only ${availableQuantity} of ${productId} are in the cart.`,
             );
           }
@@ -319,7 +308,7 @@ export function registerRemoveFromCart(server: McpServer, context: AppContext) {
           }
           const removed = beforeQuantity - getCartProductQuantity(after, productId);
           if (removed !== quantity) {
-            throw new Error(
+            throw new ActionError(
               `Picnic removed ${removed} instead of the requested ${quantity}.`,
             );
           }
@@ -339,14 +328,11 @@ export function registerRemoveFromCart(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("remove_from_cart", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to remove from cart: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "remove_from_cart",
+          "Failed to remove from cart",
+          err,
+        );
       }
     },
   );
@@ -383,7 +369,7 @@ export function registerClearCart(server: McpServer, context: AppContext) {
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
           if (!cart.state_token) {
-            throw new Error("Picnic did not return a cart state token.");
+            throw new ActionError("Picnic did not return a cart state token.");
           }
           if (cart.total_count === 0) {
             return {
@@ -440,7 +426,7 @@ export function registerClearCart(server: McpServer, context: AppContext) {
             }
           }
           if (cleared.total_count !== 0 || cleared.items.length !== 0) {
-            throw new Error("Picnic did not return an empty cart after clearing.");
+            throw new ActionError("Picnic did not return an empty cart after clearing.");
           }
         });
 
@@ -453,12 +439,7 @@ export function registerClearCart(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("clear_cart", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [{ type: "text", text: `Failed to clear cart: ${message}` }],
-          isError: true,
-        };
+        return toolError("clear_cart", "Failed to clear cart", err);
       }
     },
   );

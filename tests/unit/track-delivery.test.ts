@@ -106,7 +106,7 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Driver info unavailable");
-      expect(result.content[0].text).toContain("network error");
+      expect(result.content[0].text).toContain("Picnic API request failed");
     });
 
     it("returns warning when both calls fail", async () => {

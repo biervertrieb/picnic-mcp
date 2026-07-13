@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
 import { sellingUnitIdSchema } from "./schemas.js";
-import { formatPrice, logError, publicErrorMessage } from "./utility.js";
+import { formatPrice, toolError } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
 
 function cleanProductText(value: string): string {
@@ -114,14 +114,11 @@ export function registerGetProductDetails(server: McpServer, context: AppContext
           },
         };
       } catch (err) {
-        logError("get_product_details", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to get product details: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "get_product_details",
+          "Failed to get product details",
+          err,
+        );
       }
     },
   );

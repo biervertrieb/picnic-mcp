@@ -1,12 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
+import { ActionError } from "../errors.js";
 import {
   formatDate,
   formatPrice,
   formatTime,
-  logError,
-  publicErrorMessage,
+  toolError,
 } from "./utility.js";
 import {
   destructiveIdempotentAnnotations,
@@ -107,14 +107,11 @@ export function registerGetDeliverySlots(server: McpServer, context: AppContext)
           },
         };
       } catch (err) {
-        logError("get_delivery_slots", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to get delivery slots: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "get_delivery_slots",
+          "Failed to get delivery slots",
+          err,
+        );
       }
     },
   );
@@ -156,7 +153,7 @@ export function registerSetDeliverySlot(server: McpServer, context: AppContext) 
           }
         });
         if (cart.selected_slot?.slot_id !== slotId) {
-          throw new Error("Picnic did not select the requested delivery slot.");
+          throw new ActionError("Picnic did not select the requested delivery slot.");
         }
 
         return {
@@ -166,14 +163,11 @@ export function registerSetDeliverySlot(server: McpServer, context: AppContext) 
           structuredContent: { slotId, status: "selected" as const },
         };
       } catch (err) {
-        logError("set_delivery_slot", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to set delivery slot: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "set_delivery_slot",
+          "Failed to set delivery slot",
+          err,
+        );
       }
     },
   );

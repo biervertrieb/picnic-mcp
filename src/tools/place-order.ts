@@ -1,12 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
+import { ActionError } from "../errors.js";
 import {
   formatDate,
   formatPrice,
   formatTime,
-  logError,
-  publicErrorMessage,
+  toolError,
 } from "./utility.js";
 import { destructiveAnnotations } from "./annotations.js";
 import { externalIdSchema } from "./schemas.js";
@@ -42,32 +42,32 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
         if (!confirmationToken) {
           const cart = await client.cart.getCart();
           if (cart.id !== orderId) {
-            throw new Error(
+            throw new ActionError(
               `Order ID ${orderId} does not match the current cart ${cart.id}.`,
             );
           }
           if (!cart.state_token) {
-            throw new Error("Picnic did not return a cart state token.");
+            throw new ActionError("Picnic did not return a cart state token.");
           }
           const selectedSlot = cart.delivery_slots.find(
             (slot) => slot.slot_id === cart.selected_slot?.slot_id,
           );
           if (cart.total_count === 0) {
-            throw new Error("Cannot place an empty cart.");
+            throw new ActionError("Cannot place an empty cart.");
           }
           if (!selectedSlot) {
-            throw new Error("Select a delivery slot before placing the order.");
+            throw new ActionError("Select a delivery slot before placing the order.");
           }
           if (!selectedSlot.is_available && !selectedSlot.reserved) {
-            throw new Error("The selected delivery slot is not available.");
+            throw new ActionError("The selected delivery slot is not available.");
           }
           const minimum = await client.cart.getMinimumOrderValue();
           if (minimum.slot_id !== selectedSlot.slot_id) {
-            throw new Error("The minimum order value belongs to another slot.");
+            throw new ActionError("The minimum order value belongs to another slot.");
           }
           const total = cart.checkout_total_price ?? cart.total_price;
           if (total < minimum.minimum_order_value) {
-            throw new Error(
+            throw new ActionError(
               `Cart total is ${formatPrice(minimum.minimum_order_value - total)} below the minimum order value.`,
             );
           }
@@ -105,7 +105,7 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
         const confirmation = await context.mutations.withCart(async () => {
           const current = await client.cart.getCart();
           if (current.id !== orderId) {
-            throw new Error(
+            throw new ActionError(
               `Order ID ${orderId} does not match the current cart ${current.id}.`,
             );
           }
@@ -150,14 +150,11 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("place_order", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to place or preview order: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "place_order",
+          "Failed to place or preview order",
+          err,
+        );
       }
     },
   );

@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { AppError } from "../errors.js";
 
 export function formatPrice(cents: number): string {
   return new Intl.NumberFormat(config.locale, {
@@ -26,17 +27,8 @@ export function formatTime(date: Date): string {
 }
 
 export function publicErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  if (/401|403|unauthorized|invalid token|expired token/i.test(raw)) {
-    return "Picnic authentication failed. Refresh the auth key with 'npm run get-auth-key'.";
-  }
-  if (/timeout|timed out|abort/i.test(raw)) {
-    return "The Picnic request timed out.";
-  }
-  if (/<html|<!doctype|stack trace/i.test(raw)) {
-    return "The Picnic API returned an unexpected error.";
-  }
-  return raw.replace(/[\r\n\t]+/g, " ").slice(0, 300);
+  if (err instanceof AppError) return err.message;
+  return "The Picnic API request failed.";
 }
 
 /**
@@ -44,7 +36,18 @@ export function publicErrorMessage(err: unknown): string {
  * Format: {timestamp} [{context}] {message}
  */
 export function logError(context: string, err: unknown): void {
-  const message = publicErrorMessage(err);
+  const message = err instanceof Error ? err.message : String(err);
+  const safeMessage = message.replace(/[\r\n\t]+/g, " ").slice(0, 1000);
   const timestamp = new Date().toISOString();
-  console.error(`${timestamp} [${context}] ${message}`);
+  console.error(`${timestamp} [${context}] ${safeMessage}`);
+}
+
+export function toolError(context: string, prefix: string, err: unknown) {
+  logError(context, err);
+  return {
+    content: [
+      { type: "text" as const, text: `${prefix}: ${publicErrorMessage(err)}` },
+    ],
+    isError: true as const,
+  };
 }

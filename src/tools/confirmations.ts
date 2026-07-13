@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ActionError } from "../errors.js";
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 const MAX_CONFIRMATIONS = 1000;
@@ -22,7 +23,7 @@ export class ConfirmationStore {
       if (pending.expiresAt <= now) this.confirmations.delete(token);
     }
     if (this.confirmations.size >= MAX_CONFIRMATIONS) {
-      throw new Error("Too many pending confirmations. Try again later.");
+      throw new ActionError("Too many pending confirmations. Try again later.");
     }
 
     const token = randomUUID();
@@ -42,7 +43,7 @@ export class ConfirmationStore {
 
     if (!pending || pending.expiresAt <= Date.now()) {
       this.confirmations.delete(token);
-      throw new Error(
+      throw new ActionError(
         "Confirmation token is invalid or expired. Request a new preview.",
       );
     }
@@ -52,14 +53,14 @@ export class ConfirmationStore {
       pending.targetId !== expected.targetId ||
       pending.quantity !== expected.quantity
     ) {
-      throw new Error(
+      throw new ActionError(
         "Confirmation token does not match this action. Request a new preview.",
       );
     }
 
     if (pending.state !== expected.state) {
       this.confirmations.delete(token);
-      throw new Error(
+      throw new ActionError(
         "The underlying state changed after the preview. Review the action again.",
       );
     }

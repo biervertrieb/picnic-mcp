@@ -1,12 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
+import { ActionError, normalizeUpstreamError } from "../errors.js";
 import {
   formatDate,
   formatPrice,
   formatTime,
   logError,
   publicErrorMessage,
+  toolError,
 } from "./utility.js";
 
 import type { Delivery, DeliveryDetail } from "./client.js";
@@ -58,23 +60,23 @@ function getDeliveryState(detail: DeliveryDetail): string {
 
 function assertCancellationEligible(detail: DeliveryDetail): void {
   if (detail.status !== "CURRENT") {
-    throw new Error(`Delivery cannot be cancelled with status ${detail.status}.`);
+    throw new ActionError(`Delivery cannot be cancelled with status ${detail.status}.`);
   }
   const activeOrders = detail.orders.filter(
     (order) => order.status !== "CANCELLED" && !order.cancellation_time,
   );
   if (activeOrders.length === 0) {
-    throw new Error("Delivery has no active orders to cancel.");
+    throw new ActionError("Delivery has no active orders to cancel.");
   }
   const blocked = activeOrders.filter((order) => !order.cancellable);
   if (blocked.length > 0) {
-    throw new Error(
+    throw new ActionError(
       `Orders are not cancellable: ${blocked.map((order) => order.id).join(", ")}.`,
     );
   }
   const cutoff = new Date(detail.slot?.cut_off_time);
   if (isNaN(cutoff.getTime()) || cutoff <= new Date()) {
-    throw new Error("The cancellation deadline is unavailable or has passed.");
+    throw new ActionError("The cancellation deadline is unavailable or has passed.");
   }
 }
 
@@ -216,14 +218,7 @@ export function registerGetDeliveries(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("get_deliveries", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to get deliveries: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError("get_deliveries", "Failed to get deliveries", err);
       }
     },
   );
@@ -352,17 +347,11 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
           },
         };
       } catch (err) {
-        logError("get_delivery_details", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Failed to get delivery details: ${message}`,
-            },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "get_delivery_details",
+          "Failed to get delivery details",
+          err,
+        );
       }
     },
   );
@@ -504,14 +493,11 @@ export function registerCancelDelivery(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("cancel_delivery", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to cancel delivery: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError(
+          "cancel_delivery",
+          "Failed to cancel delivery",
+          err,
+        );
       }
     },
   );
@@ -592,7 +578,9 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
             text += `En route: ${pos.scenario_in_progress ? "Yes" : "No"}\n`;
           }
         } else if (position.status === "rejected") {
-          const message = publicErrorMessage(position.reason);
+          const message = publicErrorMessage(
+            normalizeUpstreamError(position.reason),
+          );
           logError("track_delivery.position", position.reason);
           text += `Position data unavailable: ${message}\n`;
         } else {
@@ -608,7 +596,9 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
             text += `\nDriver: ${driver.name}\n`;
           }
         } else if (scenario.status === "rejected") {
-          const message = publicErrorMessage(scenario.reason);
+          const message = publicErrorMessage(
+            normalizeUpstreamError(scenario.reason),
+          );
           logError("track_delivery.scenario", scenario.reason);
           text += `Driver info unavailable: ${message}\n`;
         } else {
@@ -641,14 +631,7 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
           },
         };
       } catch (err) {
-        logError("track_delivery", err);
-        const message = publicErrorMessage(err);
-        return {
-          content: [
-            { type: "text", text: `Failed to track delivery: ${message}` },
-          ],
-          isError: true,
-        };
+        return toolError("track_delivery", "Failed to track delivery", err);
       }
     },
   );

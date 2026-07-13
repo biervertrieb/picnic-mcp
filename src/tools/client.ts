@@ -1,5 +1,10 @@
 import PicnicClient from "picnic-api";
 import { config, type AppConfig } from "../config.js";
+import {
+  AuthenticationError,
+  RequestTimeoutError,
+  normalizeUpstreamError,
+} from "../errors.js";
 
 import type {
   Cart,
@@ -16,25 +21,10 @@ import type { ProductDetails } from "picnic-api/lib/domains/catalog/types.js";
 
 const AUTH_VALIDATION_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
-const NON_CANCELLABLE_MUTATIONS = new Set([
-  "addProductToCart",
-  "addProductsToCart",
-  "removeProductFromCart",
-  "removeGroupFromCart",
-  "clearCart",
-  "setDeliverySlot",
-  "confirmOrder",
-  "cancelDelivery",
-]);
-
-export function shouldTimeoutRequest(method: PropertyKey): boolean {
-  return !NON_CANCELLABLE_MUTATIONS.has(String(method));
-}
-
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error("The Picnic request timed out.")),
+      () => reject(new RequestTimeoutError()),
       timeoutMs,
     );
     promise.then(
@@ -52,6 +42,15 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<
 
 export type PicnicClientInstance = InstanceType<typeof PicnicClient>;
 
+function withReadDeadline<TArgs extends unknown[], TResult>(
+  method: (...args: TArgs) => Promise<TResult>,
+): (...args: TArgs) => Promise<TResult> {
+  return (...args) =>
+    withTimeout(method(...args), REQUEST_TIMEOUT_MS).catch((error) => {
+      throw normalizeUpstreamError(error);
+    });
+}
+
 function createClient(
   authKey: string,
   clientConfig: AppConfig,
@@ -61,28 +60,33 @@ function createClient(
     authKey,
     apiVersion: clientConfig.apiVersion,
   });
-  const proxies = new WeakMap<object, object>();
-  const wrap = (target: object): object => {
-    const existing = proxies.get(target);
-    if (existing) return existing;
-    const proxy = new Proxy(target, {
-      get(object, property) {
-        const value = Reflect.get(object, property);
-        if (typeof value === "function") {
-          return (...args: unknown[]) => {
-            const result = Reflect.apply(value, object, args);
-            return result instanceof Promise && shouldTimeoutRequest(property)
-              ? withTimeout(result, REQUEST_TIMEOUT_MS)
-              : result;
-          };
-        }
-        return value && typeof value === "object" ? wrap(value) : value;
-      },
-    });
-    proxies.set(target, proxy);
-    return proxy;
-  };
-  return wrap(raw) as PicnicClientInstance;
+  raw.catalog.search = withReadDeadline(raw.catalog.search.bind(raw.catalog));
+  raw.catalog.getProductDetails = withReadDeadline(
+    raw.catalog.getProductDetails.bind(raw.catalog),
+  );
+  raw.cart.getCart = withReadDeadline(raw.cart.getCart.bind(raw.cart));
+  raw.cart.getDeliverySlots = withReadDeadline(
+    raw.cart.getDeliverySlots.bind(raw.cart),
+  );
+  raw.cart.getMinimumOrderValue = withReadDeadline(
+    raw.cart.getMinimumOrderValue.bind(raw.cart),
+  );
+  raw.cart.getOrderStatus = withReadDeadline(
+    raw.cart.getOrderStatus.bind(raw.cart),
+  );
+  raw.delivery.getDeliveries = withReadDeadline(
+    raw.delivery.getDeliveries.bind(raw.delivery),
+  );
+  raw.delivery.getDelivery = withReadDeadline(
+    raw.delivery.getDelivery.bind(raw.delivery),
+  );
+  raw.delivery.getDeliveryPosition = withReadDeadline(
+    raw.delivery.getDeliveryPosition.bind(raw.delivery),
+  );
+  raw.delivery.getDeliveryScenario = withReadDeadline(
+    raw.delivery.getDeliveryScenario.bind(raw.delivery),
+  );
+  return raw;
 }
 
 export interface PicnicAccess {
@@ -108,9 +112,7 @@ export class PicnicGateway implements PicnicAccess {
 
     const authKey = this.clientConfig.authKey;
     if (!authKey) {
-      throw new Error(
-        "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
-      );
+      throw new AuthenticationError();
     }
 
     this.validationPromise = (async () => {
@@ -122,13 +124,7 @@ export class PicnicGateway implements PicnicAccess {
       } catch (err) {
         this.client = null;
         this.validatedAt = 0;
-        const message = err instanceof Error ? err.message : String(err);
-        if (/401|403|unauthorized|invalid|expired|token/i.test(message)) {
-          throw new Error(
-            "Your Picnic auth key has expired or is invalid. Please run 'npm run get-auth-key' to refresh it.",
-          );
-        }
-        throw err;
+        throw normalizeUpstreamError(err);
       } finally {
         this.validationPromise = null;
       }
@@ -139,9 +135,7 @@ export class PicnicGateway implements PicnicAccess {
   getClient(): PicnicClientInstance {
     if (this.client) return this.client;
     if (!this.clientConfig.authKey) {
-      throw new Error(
-        "No PICNIC_AUTH_KEY set. Copy .env.example to .env and add your auth key.",
-      );
+      throw new AuthenticationError();
     }
     this.client = createClient(this.clientConfig.authKey, this.clientConfig);
     return this.client;
