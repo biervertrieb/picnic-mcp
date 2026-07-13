@@ -5,7 +5,13 @@ import {
   consumeConfirmation,
   createConfirmation,
 } from "./confirmations.js";
-import { formatPrice, logError } from "./utility.js";
+import {
+  formatDate,
+  formatPrice,
+  formatTime,
+  logError,
+  publicErrorMessage,
+} from "./utility.js";
 
 // Re-import SDK types for local annotations. These match the real API response shapes.
 import type {
@@ -15,6 +21,7 @@ import type {
 import { getArticleQuantity } from "./cart-state.js";
 import { withDeliveryMutation } from "./mutation-coordinator.js";
 import { destructiveAnnotations, readOnlyAnnotations } from "./annotations.js";
+import { externalIdSchema } from "./schemas.js";
 
 function getDeliveryState(detail: DeliveryDetail): string {
   return JSON.stringify({
@@ -161,19 +168,13 @@ export function registerGetDeliveries(server: McpServer) {
           }
 
           if (start && end) {
-            const dateStr = start.toLocaleDateString("nl-NL", {
+            const dateStr = formatDate(start, {
               weekday: "short",
               day: "numeric",
               month: "short",
             });
-            const timeStart = start.toLocaleTimeString("nl-NL", {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
-            const timeEnd = end.toLocaleTimeString("nl-NL", {
-              hour: "2-digit",
-              minute: "2-digit",
-            });
+            const timeStart = formatTime(start);
+            const timeEnd = formatTime(end);
             text += `${dateStr} ${timeStart}–${timeEnd}\n`;
           } else {
             text += "Date unavailable\n";
@@ -207,7 +208,7 @@ export function registerGetDeliveries(server: McpServer) {
         };
       } catch (err) {
         logError("get_deliveries", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to get deliveries: ${message}` },
@@ -228,7 +229,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
         "Get full details of a specific delivery including all order items, prices, deposits, and payment info.",
       annotations: readOnlyAnnotations,
       inputSchema: z.object({
-        deliveryId: z.string().describe("Delivery ID from get_deliveries"),
+        deliveryId: externalIdSchema.describe("Delivery ID from get_deliveries"),
       }),
       outputSchema: z.object({
         deliveryId: z.string(),
@@ -253,7 +254,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
           const start = new Date(dt.start);
           const end = new Date(dt.end);
           if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-            text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+            text += `Date: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n\n`;
           } else {
             text += `\nDate unavailable (invalid date format).\n\n`;
           }
@@ -261,7 +262,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
           const start = new Date(detail.slot.window_start);
           const end = new Date(detail.slot.window_end);
           if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-            text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+            text += `Slot: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n\n`;
           } else {
             text += `\nSlot date unavailable (invalid date format).\n\n`;
           }
@@ -344,7 +345,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
         };
       } catch (err) {
         logError("get_delivery_details", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             {
@@ -368,7 +369,7 @@ export function registerCancelDelivery(server: McpServer) {
         "Cancel a placed order's delivery. First call returns a state-bound confirmation token; repeat with that token to execute.",
       annotations: destructiveAnnotations,
       inputSchema: z.object({
-        deliveryId: z.string().trim().min(1).max(200).describe("Delivery ID to cancel"),
+        deliveryId: externalIdSchema.describe("Delivery ID to cancel"),
         confirmationToken: z
           .string()
           .uuid()
@@ -398,11 +399,11 @@ export function registerCancelDelivery(server: McpServer) {
           if (dt?.start) {
             const start = new Date(dt.start);
             if (!isNaN(start.getTime())) {
-              text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+              text += `Date: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}`;
               if (dt.end) {
                 const end = new Date(dt.end);
                 if (!isNaN(end.getTime())) {
-                  text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+                  text += `-${formatTime(end)}`;
                 }
               }
               text += "\n";
@@ -412,11 +413,11 @@ export function registerCancelDelivery(server: McpServer) {
           } else if (detail.slot?.window_start) {
             const start = new Date(detail.slot.window_start);
             if (!isNaN(start.getTime())) {
-              text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+              text += `Slot: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}`;
               if (detail.slot?.window_end) {
                 const end = new Date(detail.slot.window_end);
                 if (!isNaN(end.getTime())) {
-                  text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+                  text += `-${formatTime(end)}`;
                 }
               }
               text += "\n";
@@ -497,7 +498,7 @@ export function registerCancelDelivery(server: McpServer) {
         };
       } catch (err) {
         logError("cancel_delivery", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to cancel delivery: ${message}` },
@@ -518,7 +519,7 @@ export function registerTrackDelivery(server: McpServer) {
         "Get live tracking info for a delivery: driver name, ETA, and whether the driver is en route.",
       annotations: readOnlyAnnotations,
       inputSchema: z.object({
-        deliveryId: z.string().describe("Delivery ID to track"),
+        deliveryId: externalIdSchema.describe("Delivery ID to track"),
       }),
       outputSchema: z.object({
         deliveryId: z.string(),
@@ -555,8 +556,8 @@ export function registerTrackDelivery(server: McpServer) {
               if (isNaN(eta.getTime()) || isNaN(windowStart.getTime()) || isNaN(windowEnd.getTime())) {
                 text += `ETA: invalid date\n`;
               } else {
-                text += `ETA: ${eta.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
-                text += `Window: ${windowStart.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${windowEnd.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
+                text += `ETA: ${formatTime(eta)}\n`;
+                text += `Window: ${formatTime(windowStart)}-${formatTime(windowEnd)}\n`;
               }
             } catch (err) {
               logError("track_delivery.position", err);
@@ -565,7 +566,7 @@ export function registerTrackDelivery(server: McpServer) {
             text += `En route: ${pos.scenario_in_progress ? "Yes" : "No"}\n`;
           }
         } else if (position.status === "rejected") {
-          const message = position.reason instanceof Error ? position.reason.message : String(position.reason);
+          const message = publicErrorMessage(position.reason);
           logError("track_delivery.position", position.reason);
           text += `Position data unavailable: ${message}\n`;
         }
@@ -579,7 +580,7 @@ export function registerTrackDelivery(server: McpServer) {
             text += `\nDriver: ${driver.name}\n`;
           }
         } else if (scenario.status === "rejected") {
-          const message = scenario.reason instanceof Error ? scenario.reason.message : String(scenario.reason);
+          const message = publicErrorMessage(scenario.reason);
           logError("track_delivery.scenario", scenario.reason);
           text += `Driver info unavailable: ${message}\n`;
         } else {
@@ -620,7 +621,7 @@ export function registerTrackDelivery(server: McpServer) {
         };
       } catch (err) {
         logError("track_delivery", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to track delivery: ${message}` },

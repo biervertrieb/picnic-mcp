@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getPicnicClient, validateAuth } from "./client.js";
-import { formatPrice, logError } from "./utility.js";
+import { formatPrice, logError, publicErrorMessage } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
+import { searchQuerySchema } from "./schemas.js";
 
 export function registerSearchProducts(server: McpServer) {
   server.registerTool(
@@ -13,7 +14,9 @@ export function registerSearchProducts(server: McpServer) {
         "Search Picnic products by keyword. Returns product name, price, ID, and unit quantity.",
       annotations: readOnlyAnnotations,
       inputSchema: z.object({
-        query: z.string().describe("Search term, e.g. 'milk' or 'affligem'"),
+        query: searchQuerySchema.describe(
+          "Search term, e.g. 'milk' or 'affligem'",
+        ),
       }),
       outputSchema: z.object({
         query: z.string(),
@@ -69,7 +72,7 @@ export function registerSearchProducts(server: McpServer) {
         };
       } catch (err) {
         logError("search_products", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [{ type: "text", text: `Search failed: ${message}` }],
           isError: true,

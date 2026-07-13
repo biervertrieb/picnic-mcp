@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createTestServer } from "../mocks/test-server.js";
+import { formatPrice } from "../../src/tools/utility.js";
 
 vi.mock("../../src/tools/client.js", () => ({
   getPicnicClient: vi.fn(),
@@ -213,7 +214,7 @@ describe("cart tools", () => {
       expect(result.content[0].text).toContain("Water");
       expect(result.content[0].text).toContain("x2");
       expect(result.content[0].text).toContain("ID: s1");
-      expect(result.content[0].text).toContain("\u20AC2.50"); // EUR sign + price
+      expect(result.content[0].text).toContain(formatPrice(250));
     });
 
     it("returns error when SDK throws", async () => {

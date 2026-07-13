@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestServer } from "../mocks/test-server.js";
+import { formatPrice } from "../../src/tools/utility.js";
 
 vi.mock("../../src/tools/client.js", () => ({
   getPicnicClient: vi.fn(),
@@ -66,7 +67,7 @@ describe("catalog tools", () => {
     const text = result.content[0].text;
 
     expect(text).toContain("ID: s123");
-    expect(text).toContain("3x at €1.50 per unit · ID: s123");
+    expect(text).toContain(`3x at ${formatPrice(150)} per unit · ID: s123`);
     expect(text).not.toContain("#(GREEN1)");
     expect(text.match(/\*\*Fresh\*\* bananas/g)).toHaveLength(1);
     expect(text).toContain("Origin:\nColombia");

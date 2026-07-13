@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestServer } from "../mocks/test-server.js";
+import { formatPrice } from "../../src/tools/utility.js";
 
 vi.mock("../../src/tools/client.js", () => ({
   getPicnicClient: vi.fn(),
@@ -68,7 +69,7 @@ describe("place_order", () => {
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain("Place order o_abc123?");
     expect(result.content[0].text).toContain("Items: 5");
-    expect(result.content[0].text).toContain("€25.00");
+    expect(result.content[0].text).toContain(formatPrice(2500));
     expect(result.content[0].text).toContain("Confirmation token:");
     expect(mockClient.cart.confirmOrder).not.toHaveBeenCalled();
   });

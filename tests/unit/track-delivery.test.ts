@@ -94,7 +94,7 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Position data unavailable");
-      expect(result.content[0].text).toContain("timeout");
+      expect(result.content[0].text).toContain("timed out");
     });
 
     it("returns error message when scenario call fails", async () => {

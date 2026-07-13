@@ -1,9 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getPicnicClient, validateAuth } from "./client.js";
-import { formatPrice, logError } from "./utility.js";
+import {
+  formatDate,
+  formatPrice,
+  formatTime,
+  logError,
+  publicErrorMessage,
+} from "./utility.js";
 import { withCartMutation } from "./mutation-coordinator.js";
 import { additiveAnnotations, readOnlyAnnotations } from "./annotations.js";
+import { externalIdSchema } from "./schemas.js";
 
 export function registerGetDeliverySlots(server: McpServer) {
   server.registerTool(
@@ -52,19 +59,13 @@ export function registerGetDeliverySlots(server: McpServer) {
             text += `[Invalid slot date]\n`;
             continue;
           }
-          const day = start.toLocaleDateString("nl-NL", {
+          const day = formatDate(start, {
             weekday: "short",
             day: "numeric",
             month: "short",
           });
-          const startTime = start.toLocaleTimeString("nl-NL", {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-          const endTime = end.toLocaleTimeString("nl-NL", {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
+          const startTime = formatTime(start);
+          const endTime = formatTime(end);
 
           const status = slot.is_available ? "Available" : "Unavailable";
           const minOrder =
@@ -103,7 +104,7 @@ export function registerGetDeliverySlots(server: McpServer) {
         };
       } catch (err) {
         logError("get_delivery_slots", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to get delivery slots: ${message}` },
@@ -124,7 +125,9 @@ export function registerSetDeliverySlot(server: McpServer) {
         "Select a delivery slot by its ID. Use get_delivery_slots to find available slot IDs.",
       annotations: additiveAnnotations,
       inputSchema: z.object({
-        slotId: z.string().describe("Delivery slot ID from get_delivery_slots"),
+        slotId: externalIdSchema.describe(
+          "Delivery slot ID from get_delivery_slots",
+        ),
       }),
       outputSchema: z.object({
         slotId: z.string(),
@@ -150,7 +153,7 @@ export function registerSetDeliverySlot(server: McpServer) {
         };
       } catch (err) {
         logError("set_delivery_slot", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to set delivery slot: ${message}` },

@@ -8,7 +8,7 @@ import {
 import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
 import { withCartMutation } from "./mutation-coordinator.js";
 import { sellingUnitIdSchema } from "./schemas.js";
-import { formatPrice, logError } from "./utility.js";
+import { formatPrice, logError, publicErrorMessage } from "./utility.js";
 import {
   additiveAnnotations,
   destructiveAnnotations,
@@ -128,7 +128,7 @@ export function registerGetCart(server: McpServer) {
         };
       } catch (err) {
         logError("get_cart", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [{ type: "text", text: `Failed to get cart: ${message}` }],
           isError: true,
@@ -202,7 +202,7 @@ export function registerAddToCart(server: McpServer) {
         };
       } catch (err) {
         logError("add_to_cart", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to add to cart: ${message}` },
@@ -344,7 +344,7 @@ export function registerRemoveFromCart(server: McpServer) {
         };
       } catch (err) {
         logError("remove_from_cart", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to remove from cart: ${message}` },
@@ -458,7 +458,7 @@ export function registerClearCart(server: McpServer) {
         };
       } catch (err) {
         logError("clear_cart", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [{ type: "text", text: `Failed to clear cart: ${message}` }],
           isError: true,

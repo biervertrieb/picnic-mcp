@@ -5,9 +5,16 @@ import {
   consumeConfirmation,
   createConfirmation,
 } from "./confirmations.js";
-import { formatPrice, logError } from "./utility.js";
+import {
+  formatDate,
+  formatPrice,
+  formatTime,
+  logError,
+  publicErrorMessage,
+} from "./utility.js";
 import { withCartMutation } from "./mutation-coordinator.js";
 import { destructiveAnnotations } from "./annotations.js";
+import { externalIdSchema } from "./schemas.js";
 
 export function registerPlaceOrder(server: McpServer) {
   server.registerTool(
@@ -18,7 +25,7 @@ export function registerPlaceOrder(server: McpServer) {
         "Place the current order. First call returns a state-bound confirmation token; repeat with that token to execute.",
       annotations: destructiveAnnotations,
       inputSchema: z.object({
-        orderId: z.string().trim().min(1).max(200).describe("Order ID to confirm"),
+        orderId: externalIdSchema.describe("Order ID to confirm"),
         confirmationToken: z
           .string()
           .uuid()
@@ -77,7 +84,7 @@ export function registerPlaceOrder(server: McpServer) {
             const start = new Date(selectedSlot.window_start);
             const end = new Date(selectedSlot.window_end);
             if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-              text += `Delivery: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
+              text += `Delivery: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n`;
             }
           }
 
@@ -134,7 +141,7 @@ export function registerPlaceOrder(server: McpServer) {
           const slot = confirmation.delivery_slot;
           const date = new Date(slot.window_start);
           if (!isNaN(date.getTime())) {
-            text += `Delivery: ${date.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${date.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
+            text += `Delivery: ${formatDate(date, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(date)}\n`;
           } else {
             text += "Delivery: invalid date\n";
           }
@@ -149,7 +156,7 @@ export function registerPlaceOrder(server: McpServer) {
         };
       } catch (err) {
         logError("place_order", err);
-        const message = err instanceof Error ? err.message : String(err);
+        const message = publicErrorMessage(err);
         return {
           content: [
             { type: "text", text: `Failed to place or preview order: ${message}` },

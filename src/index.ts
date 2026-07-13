@@ -1,6 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import dotenv from "dotenv";
 import { registerSearchProducts } from "./tools/search-products.js";
 import { registerGetProductDetails } from "./tools/get-product-details.js";
 import {
@@ -20,8 +19,6 @@ import {
   registerCancelDelivery,
   registerTrackDelivery,
 } from "./tools/deliveries.js";
-
-dotenv.config();
 
 const server = new McpServer({
   name: "picnic-mcp",
