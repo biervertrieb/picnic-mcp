@@ -21,6 +21,9 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
       outputSchema: z.object({
         deliveryId: z.string(),
         status: z.string(),
+        estimatedWindow: z
+          .object({ start: z.string(), end: z.string() })
+          .nullable(),
         orders: z.array(
           z.object({ id: z.string(), totalPrice: z.number(), itemCount: z.number() }),
         ),
@@ -55,6 +58,17 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
           }
         } else {
           text += `\nDate unavailable.\n\n`;
+        }
+
+        if (detail.eta2?.start && detail.eta2?.end) {
+          const estimatedStart = new Date(detail.eta2.start);
+          const estimatedEnd = new Date(detail.eta2.end);
+          if (
+            !Number.isNaN(estimatedStart.getTime()) &&
+            !Number.isNaN(estimatedEnd.getTime())
+          ) {
+            text += `Updated estimate: ${formatTime(estimatedStart)}-${formatTime(estimatedEnd)}\n\n`;
+          }
         }
 
         for (const order of detail.orders) {
@@ -114,6 +128,10 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
           structuredContent: {
             deliveryId,
             status: detail.status,
+            estimatedWindow:
+              detail.eta2?.start && detail.eta2?.end
+                ? { start: detail.eta2.start, end: detail.eta2.end }
+                : null,
             orders: detail.orders.map((order) => ({
               id: order.id,
               totalPrice: order.total_price,

@@ -25,6 +25,8 @@ export function registerGetCurrentOrderStatus(
             status: z.string(),
             windowStart: z.string().nullable(),
             windowEnd: z.string().nullable(),
+            estimatedWindowStart: z.string().nullable(),
+            estimatedWindowEnd: z.string().nullable(),
             orders: z.array(
               z.object({
                 orderId: z.string(),
@@ -69,6 +71,20 @@ export function registerGetCurrentOrderStatus(
               text += `  Window: ${formatDate(start, { weekday: "short", day: "numeric", month: "short" })} ${formatTime(start)}-${formatTime(end)}\n`;
             }
           }
+          const estimatedStart = delivery.eta2?.start
+            ? new Date(delivery.eta2.start)
+            : null;
+          const estimatedEnd = delivery.eta2?.end
+            ? new Date(delivery.eta2.end)
+            : null;
+          if (
+            estimatedStart &&
+            estimatedEnd &&
+            !Number.isNaN(estimatedStart.getTime()) &&
+            !Number.isNaN(estimatedEnd.getTime())
+          ) {
+            text += `  Updated estimate: ${formatTime(estimatedStart)}-${formatTime(estimatedEnd)}\n`;
+          }
           for (const order of delivery.orders) {
             text += `  Order ${order.id}: ${order.status}, ${formatPrice(order.total_price)}\n`;
           }
@@ -88,6 +104,8 @@ export function registerGetCurrentOrderStatus(
               status: delivery.status,
               windowStart: delivery.slot?.window_start ?? null,
               windowEnd: delivery.slot?.window_end ?? null,
+              estimatedWindowStart: delivery.eta2?.start ?? null,
+              estimatedWindowEnd: delivery.eta2?.end ?? null,
               orders: delivery.orders.map((order) => ({
                 orderId: order.id,
                 status: order.status,

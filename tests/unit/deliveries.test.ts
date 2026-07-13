@@ -132,6 +132,10 @@ describe("deliveries", () => {
             window_start: "2026-07-13T20:10:00.000+02:00",
             window_end: "2026-07-13T22:00:00.000+02:00",
           },
+          eta2: {
+            start: "2026-07-13T20:44:00.000+02:00",
+            end: "2026-07-13T21:04:00.000+02:00",
+          },
           orders: [
             {
               id: "408-451-1407",
@@ -153,6 +157,7 @@ describe("deliveries", () => {
       const content = structuredContent(result);
 
       expect(result.content[0].text).toContain("408-451-1407: CURRENT");
+      expect(result.content[0].text).toContain("Updated estimate");
       expect(content).toMatchObject({
         totalDeliveries: 1,
         totalOrders: 2,
@@ -161,6 +166,8 @@ describe("deliveries", () => {
       expect(deliveries[0]).toMatchObject({
         deliveryId: "delivery_1",
         status: "CURRENT",
+        estimatedWindowStart: "2026-07-13T20:44:00.000+02:00",
+        estimatedWindowEnd: "2026-07-13T21:04:00.000+02:00",
       });
     });
   });
@@ -218,6 +225,10 @@ describe("deliveries", () => {
           window_start: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           window_end: new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString(),
         },
+        eta2: {
+          start: "2026-07-13T20:44:00.000+02:00",
+          end: "2026-07-13T21:04:00.000+02:00",
+        },
         orders: [],
         returned_containers: [],
       });
@@ -226,6 +237,11 @@ describe("deliveries", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Slot");
+      expect(result.content[0].text).toContain("Updated estimate");
+      expect(structuredContent(result).estimatedWindow).toEqual({
+        start: "2026-07-13T20:44:00.000+02:00",
+        end: "2026-07-13T21:04:00.000+02:00",
+      });
     });
 
     it("handles invalid date formats in delivery details", async () => {

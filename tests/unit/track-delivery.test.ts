@@ -13,6 +13,7 @@ function createMockClient() {
     delivery: {
       getDeliveryPosition: vi.fn(),
       getDeliveryScenario: vi.fn(),
+      getDelivery: vi.fn(),
     },
   };
 }
@@ -143,6 +144,34 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Driver info not available yet");
+    });
+
+    it("falls back to the updated delivery window", async () => {
+      mockClient.delivery.getDeliveryPosition.mockRejectedValue(
+        new Error("not active"),
+      );
+      mockClient.delivery.getDeliveryScenario.mockRejectedValue(
+        new Error("not active"),
+      );
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        eta2: {
+          start: "2026-07-13T20:44:00.000+02:00",
+          end: "2026-07-13T21:04:00.000+02:00",
+        },
+      });
+
+      const result = await server.callTool("track_delivery", {
+        deliveryId: "del_123",
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Updated window");
+      expect(structuredContent(result)).toMatchObject({
+        eta: null,
+        windowStart: "2026-07-13T20:44:00.000+02:00",
+        windowEnd: "2026-07-13T21:04:00.000+02:00",
+        partial: true,
+      });
     });
   });
 });

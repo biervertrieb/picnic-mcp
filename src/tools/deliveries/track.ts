@@ -17,7 +17,7 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
     {
       title: "Track Delivery",
       description:
-        "Get live tracking info for a delivery: driver name, ETA, and whether the driver is en route.",
+        "Get live tracking info for a delivery, including the updated delivery window, driver, ETA, and route state.",
       annotations: readOnlyAnnotations,
       inputSchema: z.object({
         deliveryId: externalIdSchema.describe("Delivery ID to track"),
@@ -25,6 +25,8 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
       outputSchema: z.object({
         deliveryId: z.string(),
         eta: z.number().nullable(),
+        windowStart: z.string().nullable(),
+        windowEnd: z.string().nullable(),
         driver: z.string().nullable(),
         enRoute: z.boolean().nullable(),
         partial: z.boolean(),
@@ -35,10 +37,10 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
         await context.picnic.validateAuth();
         const client = context.picnic.getClient();
 
-        // Fetch position and scenario in parallel
-        const [position, scenario] = await Promise.allSettled([
+        const [position, scenario, delivery] = await Promise.allSettled([
           client.delivery.getDeliveryPosition(deliveryId),
           client.delivery.getDeliveryScenario(deliveryId),
+          client.delivery.getDelivery(deliveryId),
         ]);
 
         const positionValue =
@@ -59,6 +61,30 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
             ? scenario.value?.driver?.name?.trim()
             : undefined;
         const scenarioComplete = Boolean(driverName);
+        const fallbackStart =
+          delivery.status === "fulfilled" && delivery.value?.eta2?.start
+            ? delivery.value.eta2.start
+            : null;
+        const fallbackEnd =
+          delivery.status === "fulfilled" && delivery.value?.eta2?.end
+            ? delivery.value.eta2.end
+            : null;
+        const fallbackWindowComplete = Boolean(
+          fallbackStart &&
+            fallbackEnd &&
+            !Number.isNaN(new Date(fallbackStart).getTime()) &&
+            !Number.isNaN(new Date(fallbackEnd).getTime()),
+        );
+        const windowStart = positionComplete
+          ? positionValue?.eta_window.start ?? null
+          : fallbackWindowComplete
+            ? fallbackStart
+            : null;
+        const windowEnd = positionComplete
+          ? positionValue?.eta_window.end ?? null
+          : fallbackWindowComplete
+            ? fallbackEnd
+            : null;
 
         let text = `Tracking delivery ${deliveryId}\n\n`;
 
@@ -95,6 +121,15 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
           text += `Position data incomplete.\n`;
         }
 
+        if (
+          !positionComplete &&
+          fallbackWindowComplete &&
+          fallbackStart &&
+          fallbackEnd
+        ) {
+          text += `Updated window: ${formatTime(new Date(fallbackStart))}-${formatTime(new Date(fallbackEnd))}\n`;
+        }
+
         // Driver from scenario
         if (scenario.status === "fulfilled" && scenario.value?.driver) {
           const driver = scenario.value.driver;
@@ -113,7 +148,11 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
           text += `\nDriver info not available yet.\n`;
         }
 
-        if (position.status === "rejected" && scenario.status === "rejected") {
+        if (
+          position.status === "rejected" &&
+          scenario.status === "rejected" &&
+          !fallbackWindowComplete
+        ) {
           return {
             content: [
               {
@@ -130,6 +169,8 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
           structuredContent: {
             deliveryId,
             eta: positionComplete ? positionValue?.eta ?? null : null,
+            windowStart,
+            windowEnd,
             driver: driverName || null,
             enRoute:
               position.status === "fulfilled" && positionValue
