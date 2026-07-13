@@ -1,21 +1,33 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+  structuredContent,
+} from "../mocks/test-server.js";
 
 import { registerTrackDelivery } from "../../src/tools/deliveries.js";
 
+function createMockClient() {
+  return {
+    delivery: {
+      getDeliveryPosition: vi.fn(),
+      getDeliveryScenario: vi.fn(),
+    },
+  };
+}
+
 describe("track_delivery", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      delivery: {
-        getDeliveryPosition: vi.fn(),
-        getDeliveryScenario: vi.fn(),
-      },
-    };
-    registerTrackDelivery(server as any, createTestContext(mockClient));
+    mockClient = createMockClient();
+    registerTrackDelivery(
+      asMcpServer(server),
+      createTestContext(mockClient),
+    );
   });
 
   describe("successful tracking", () => {
@@ -43,7 +55,7 @@ describe("track_delivery", () => {
       expect(text).toContain("Window");
       expect(text).toContain("En route: Yes");
       expect(text).toContain("Driver: Jan de Vries");
-      expect((result as any).structuredContent.partial).toBe(false);
+      expect(structuredContent(result).partial).toBe(false);
     });
 
     it("handles missing eta_window gracefully", async () => {
@@ -58,7 +70,7 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Position data incomplete");
-      expect((result as any).structuredContent.partial).toBe(true);
+      expect(structuredContent(result).partial).toBe(true);
     });
 
     it("handles invalid date formats in position data", async () => {
@@ -73,7 +85,7 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("ETA: invalid date");
-      expect((result as any).structuredContent).toMatchObject({
+      expect(structuredContent(result)).toMatchObject({
         eta: null,
         partial: true,
       });

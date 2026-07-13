@@ -1,25 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+  structuredContent,
+} from "../mocks/test-server.js";
 
 import { registerGetDeliverySlots, registerSetDeliverySlot } from "../../src/tools/delivery-slots.js";
 
+function createMockClient() {
+  return {
+    cart: {
+      getDeliverySlots: vi.fn(),
+      getCart: vi.fn(),
+      setDeliverySlot: vi.fn(),
+    },
+  };
+}
+
 describe("delivery slots", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      cart: {
-        getDeliverySlots: vi.fn(),
-        getCart: vi.fn(),
-        setDeliverySlot: vi.fn(),
-      },
-    };
+    mockClient = createMockClient();
     const context = createTestContext(mockClient);
 
-    registerGetDeliverySlots(server as any, context);
-    registerSetDeliverySlot(server as any, context);
+    registerGetDeliverySlots(asMcpServer(server), context);
+    registerSetDeliverySlot(asMcpServer(server), context);
   });
 
   describe("get_delivery_slots", () => {
@@ -85,9 +94,10 @@ describe("delivery slots", () => {
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Invalid date");
       expect(result.content[0].text).toContain("ID: slot_invalid");
-      expect((result as any).structuredContent.slots[0].slotId).toBe(
-        "slot_invalid",
-      );
+      const slots = structuredContent(result).slots as Array<
+        Record<string, unknown>
+      >;
+      expect(slots[0].slotId).toBe("slot_invalid");
     });
 
     it("returns error when SDK throws", async () => {

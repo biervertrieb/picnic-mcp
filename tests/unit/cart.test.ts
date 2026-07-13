@@ -1,43 +1,53 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+  structuredContent,
+} from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
 
 import { registerAddToCart, registerRemoveFromCart, registerGetCart, registerClearCart } from "../../src/tools/cart.js";
 
+function createMockClient() {
+  const client = {
+    cart: {
+      getCart: vi.fn(),
+      addProductToCart: vi.fn(),
+      removeProductFromCart: vi.fn(),
+      clearCart: vi.fn(),
+    },
+  };
+  client.cart.getCart.mockResolvedValue({
+    items: [],
+    analytics_context_data: { items_list: [] },
+  });
+  client.cart.addProductToCart.mockImplementation(
+    (productId: string, quantity: number) =>
+      Promise.resolve({
+        items: [],
+        analytics_context_data: {
+          items_list: [{ product_id: productId, quantity }],
+        },
+      }),
+  );
+  return client;
+}
+
 describe("cart tools", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      cart: {
-        getCart: vi.fn(),
-        addProductToCart: vi.fn(),
-        removeProductFromCart: vi.fn(),
-        clearCart: vi.fn(),
-      },
-    };
-    mockClient.cart.getCart.mockResolvedValue({
-      items: [],
-      analytics_context_data: { items_list: [] },
-    });
-    mockClient.cart.addProductToCart.mockImplementation(
-      (productId: string, quantity: number) =>
-        Promise.resolve({
-          items: [],
-          analytics_context_data: {
-            items_list: [{ product_id: productId, quantity }],
-          },
-        }),
-    );
+    mockClient = createMockClient();
     const context = createTestContext(mockClient);
 
     // Register all cart tools
-    registerGetCart(server as any, context);
-    registerAddToCart(server as any, context);
-    registerRemoveFromCart(server as any, context);
-    registerClearCart(server as any, context);
+    registerGetCart(asMcpServer(server), context);
+    registerAddToCart(asMcpServer(server), context);
+    registerRemoveFromCart(asMcpServer(server), context);
+    registerClearCart(asMcpServer(server), context);
   });
 
   describe("add_to_cart", () => {
@@ -208,11 +218,14 @@ describe("cart tools", () => {
       expect(result.content[0].text).toContain("x2");
       expect(result.content[0].text).toContain("ID: s1");
       expect(result.content[0].text).toContain(formatPrice(250));
-      expect((result as any).structuredContent.items[0]).toMatchObject({
+      const items = structuredContent(result).items as Array<
+        Record<string, unknown>
+      >;
+      expect(items[0]).toMatchObject({
         productId: "s1",
         unitPrice: 150,
       });
-      expect((result as any).structuredContent.items[0].linePrice).toBeUndefined();
+      expect(items[0].linePrice).toBeUndefined();
     });
 
     it("returns error when SDK throws", async () => {

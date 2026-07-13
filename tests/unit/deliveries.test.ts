@@ -1,26 +1,35 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+  structuredContent,
+} from "../mocks/test-server.js";
 
 import { registerGetDeliveries, registerGetDeliveryDetails, registerCancelDelivery } from "../../src/tools/deliveries.js";
 
+function createMockClient() {
+  return {
+    delivery: {
+      getDeliveries: vi.fn(),
+      getDelivery: vi.fn(),
+      cancelDelivery: vi.fn(),
+    },
+  };
+}
+
 describe("deliveries", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      delivery: {
-        getDeliveries: vi.fn(),
-        getDelivery: vi.fn(),
-        cancelDelivery: vi.fn(),
-      },
-    };
+    mockClient = createMockClient();
     const context = createTestContext(mockClient);
 
-    registerGetDeliveries(server as any, context);
-    registerGetDeliveryDetails(server as any, context);
-    registerCancelDelivery(server as any, context);
+    registerGetDeliveries(asMcpServer(server), context);
+    registerGetDeliveryDetails(asMcpServer(server), context);
+    registerCancelDelivery(asMcpServer(server), context);
   });
 
   describe("get_deliveries", () => {
@@ -130,7 +139,10 @@ describe("deliveries", () => {
       expect(text).toContain("Water");
       expect(text).toContain("Juice");
       expect(text.match(/Line total:/g)).toHaveLength(1);
-      expect((result as any).structuredContent.orders[0].itemCount).toBe(3);
+      const orders = structuredContent(result).orders as Array<
+        Record<string, unknown>
+      >;
+      expect(orders[0].itemCount).toBe(3);
     });
 
     it("returns slot info for CURRENT deliveries", async () => {

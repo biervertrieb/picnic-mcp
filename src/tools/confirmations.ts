@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError } from "../errors.js";
+import { CONFIRMATION_TTL_MS } from "../constants.js";
 
-const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 const MAX_CONFIRMATIONS = 1000;
 
 type Confirmation = {

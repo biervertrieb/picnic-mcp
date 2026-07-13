@@ -40,7 +40,7 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
         if (dt?.start && dt?.end) {
           const start = new Date(dt.start);
           const end = new Date(dt.end);
-          if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
             text += `Date: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n\n`;
           } else {
             text += `\nDate unavailable (invalid date format).\n\n`;
@@ -48,7 +48,7 @@ export function registerGetDeliveryDetails(server: McpServer, context: AppContex
         } else if (detail.slot?.window_start && detail.slot?.window_end) {
           const start = new Date(detail.slot.window_start);
           const end = new Date(detail.slot.window_end);
-          if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
             text += `Slot: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n\n`;
           } else {
             text += `\nSlot date unavailable (invalid date format).\n\n`;

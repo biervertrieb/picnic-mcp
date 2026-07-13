@@ -1,4 +1,4 @@
-import { config, type AppConfig } from "./config.js";
+import { loadConfig, type AppConfig } from "./config.js";
 import {
   PicnicGateway,
   type PicnicAccess,
@@ -12,7 +12,7 @@ export type AppContext = {
   mutations: MutationCoordinator;
 };
 
-export function createAppContext(clientConfig: AppConfig = config): AppContext {
+export function createAppContext(clientConfig: AppConfig = loadConfig()): AppContext {
   return {
     picnic: new PicnicGateway(clientConfig),
     confirmations: new ConfirmationStore(),

@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../../context.js";
 import { ActionError } from "../../errors.js";
+import { CONFIRMATION_TTL_MINUTES } from "../../constants.js";
 import { getCartProductQuantity } from "../cart-state.js";
 import { sellingUnitIdSchema } from "../schemas.js";
 import { destructiveAnnotations } from "../annotations.js";
@@ -79,7 +80,7 @@ export function registerRemoveFromCart(server: McpServer, context: AppContext) {
                 text:
                   `Remove ${quantity} of ${availableQuantity}x ${article.name} (${productId}) from the cart?\n` +
                   `Confirmation token: ${confirmation.token}\n` +
-                  "Call remove_from_cart again with the same productId, quantity, and confirmationToken within 5 minutes.",
+                  `Call remove_from_cart again with the same productId, quantity, and confirmationToken within ${CONFIRMATION_TTL_MINUTES} minutes.`,
               },
             ],
             structuredContent: {

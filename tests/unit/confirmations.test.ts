@@ -57,4 +57,12 @@ describe("confirmation store", () => {
     );
     expect(() => store.consume(token, action)).not.toThrow();
   });
+
+  it("rejects new previews instead of evicting a valid token", () => {
+    for (let index = 0; index < 1000; index += 1) {
+      store.create({ ...action, targetId: `s${index}` });
+    }
+
+    expect(() => store.create(action)).toThrow("Too many pending");
+  });
 });

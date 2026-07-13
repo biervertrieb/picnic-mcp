@@ -90,14 +90,14 @@ export function registerGetDeliveries(server: McpServer, context: AppContext) {
           if (dt?.start && dt?.end) {
             start = new Date(dt.start);
             end = new Date(dt.end);
-            if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+            if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
               start = null;
               end = null;
             }
           } else if (d.slot?.window_start && d.slot?.window_end) {
             start = new Date(d.slot.window_start);
             end = new Date(d.slot.window_end);
-            if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+            if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
               start = null;
               end = null;
             }

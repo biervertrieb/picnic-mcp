@@ -69,7 +69,7 @@ export function registerGetDeliverySlots(server: McpServer, context: AppContext)
             slot.unavailability_reason || "",
           ].filter(Boolean);
 
-          if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+          if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
             text += `Invalid date — ${status}${minOrder}\n`;
             text += `  ID: ${slot.slot_id}${flags.length ? ` (${flags.join(", ")})` : ""}\n`;
             continue;

@@ -73,7 +73,7 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
               const windowStart = new Date(pos.eta_window.start);
               const windowEnd = new Date(pos.eta_window.end);
 
-              if (isNaN(eta.getTime()) || isNaN(windowStart.getTime()) || isNaN(windowEnd.getTime())) {
+              if (Number.isNaN(eta.getTime()) || Number.isNaN(windowStart.getTime()) || Number.isNaN(windowEnd.getTime())) {
                 text += `ETA: invalid date\n`;
               } else {
                 text += `ETA: ${formatTime(eta)}\n`;
@@ -129,7 +129,7 @@ export function registerTrackDelivery(server: McpServer, context: AppContext) {
           content: [{ type: "text", text }],
           structuredContent: {
             deliveryId,
-            eta: positionComplete ? positionValue!.eta : null,
+            eta: positionComplete ? positionValue?.eta ?? null : null,
             driver: driverName || null,
             enRoute:
               position.status === "fulfilled" && positionValue

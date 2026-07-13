@@ -1,4 +1,5 @@
 import type { AppContext } from "../../src/context.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PicnicClientInstance } from "../../src/tools/client.js";
 import { ConfirmationStore } from "../../src/tools/confirmations.js";
 import { MutationCoordinator } from "../../src/tools/mutation-coordinator.js";
@@ -14,6 +15,23 @@ export function createTestContext(client: unknown): AppContext {
   };
 }
 
+export function asMcpServer(server: ReturnType<typeof createTestServer>): McpServer {
+  return server as unknown as McpServer;
+}
+
+type TestToolResult = {
+  content: Array<{ type: string; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+export function structuredContent(result: TestToolResult): Record<string, unknown> {
+  if (!result.structuredContent) {
+    throw new Error("Structured content missing from response");
+  }
+  return result.structuredContent;
+}
+
 /**
  * Helper for unit-testing MCP tool handlers.
  *
@@ -26,14 +44,14 @@ export function createTestContext(client: unknown): AppContext {
 export function createTestServer() {
   const handlers = new Map<
     string,
-    (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>
+    (args: Record<string, unknown>) => Promise<TestToolResult>
   >();
 
   return {
     registerTool(
       name: string,
       _meta: { title?: string; description?: string },
-      handler: (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>,
+      handler: (args: Record<string, unknown>) => Promise<TestToolResult>,
     ) {
       handlers.set(name, handler);
     },

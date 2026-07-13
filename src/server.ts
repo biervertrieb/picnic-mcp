@@ -19,11 +19,12 @@ import { registerGetProductDetails } from "./tools/get-product-details.js";
 import { registerPlaceOrder } from "./tools/place-order.js";
 import { registerSearchProducts } from "./tools/search-products.js";
 import { createAppContext, type AppContext } from "./context.js";
+import { SERVER_VERSION } from "./constants.js";
 
 export function createServer(context: AppContext = createAppContext()): McpServer {
   const server = new McpServer({
     name: "picnic-mcp",
-    version: "1.0.0",
+    version: SERVER_VERSION,
   });
 
   registerSearchProducts(server, context);

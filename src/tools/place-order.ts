@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
 import { ActionError } from "../errors.js";
+import { CONFIRMATION_TTL_MINUTES } from "../constants.js";
 import {
   formatDate,
   formatPrice,
@@ -80,7 +81,7 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
           if (selectedSlot?.window_start && selectedSlot.window_end) {
             const start = new Date(selectedSlot.window_start);
             const end = new Date(selectedSlot.window_end);
-            if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+            if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
               text += `Delivery: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}-${formatTime(end)}\n`;
             }
           }
@@ -92,7 +93,7 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
           });
           text += `Confirmation token: ${confirmation.token}\n`;
           text +=
-            "Call place_order again with the same orderId and confirmationToken within 5 minutes.";
+            `Call place_order again with the same orderId and confirmationToken within ${CONFIRMATION_TTL_MINUTES} minutes.`;
           return {
             content: [{ type: "text", text }],
             structuredContent: {
@@ -137,7 +138,7 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
         if (confirmation.delivery_slot?.window_start) {
           const slot = confirmation.delivery_slot;
           const date = new Date(slot.window_start);
-          if (!isNaN(date.getTime())) {
+          if (!Number.isNaN(date.getTime())) {
             text += `Delivery: ${formatDate(date, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(date)}\n`;
           } else {
             text += "Delivery: invalid date\n";

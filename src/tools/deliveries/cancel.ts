@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../../context.js";
 import { ActionError } from "../../errors.js";
+import { CONFIRMATION_TTL_MINUTES } from "../../constants.js";
 import type { DeliveryDetail } from "../client.js";
 import { getArticleQuantity } from "../cart-state.js";
 import { destructiveAnnotations } from "../annotations.js";
@@ -67,7 +68,7 @@ function assertCancellationEligible(detail: DeliveryDetail): void {
     );
   }
   const cutoff = new Date(detail.slot?.cut_off_time);
-  if (isNaN(cutoff.getTime()) || cutoff <= new Date()) {
+  if (Number.isNaN(cutoff.getTime()) || cutoff <= new Date()) {
     throw new ActionError("The cancellation deadline is unavailable or has passed.");
   }
 }
@@ -111,11 +112,11 @@ export function registerCancelDelivery(server: McpServer, context: AppContext) {
           const dt = detail.delivery_time;
           if (dt?.start) {
             const start = new Date(dt.start);
-            if (!isNaN(start.getTime())) {
+            if (!Number.isNaN(start.getTime())) {
               text += `Date: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}`;
               if (dt.end) {
                 const end = new Date(dt.end);
-                if (!isNaN(end.getTime())) {
+                if (!Number.isNaN(end.getTime())) {
                   text += `-${formatTime(end)}`;
                 }
               }
@@ -125,11 +126,11 @@ export function registerCancelDelivery(server: McpServer, context: AppContext) {
             }
           } else if (detail.slot?.window_start) {
             const start = new Date(detail.slot.window_start);
-            if (!isNaN(start.getTime())) {
+            if (!Number.isNaN(start.getTime())) {
               text += `Slot: ${formatDate(start, { weekday: "long", day: "numeric", month: "long" })} ${formatTime(start)}`;
               if (detail.slot?.window_end) {
                 const end = new Date(detail.slot.window_end);
-                if (!isNaN(end.getTime())) {
+                if (!Number.isNaN(end.getTime())) {
                   text += `-${formatTime(end)}`;
                 }
               }
@@ -156,7 +157,7 @@ export function registerCancelDelivery(server: McpServer, context: AppContext) {
           });
           text += `\nConfirmation token: ${confirmation.token}\n`;
           text +=
-            "Call cancel_delivery again with the same deliveryId and confirmationToken within 5 minutes.";
+            `Call cancel_delivery again with the same deliveryId and confirmationToken within ${CONFIRMATION_TTL_MINUTES} minutes.`;
           return {
             content: [{ type: "text", text }],
             structuredContent: {

@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../../context.js";
 import { ActionError } from "../../errors.js";
+import { CONFIRMATION_TTL_MINUTES } from "../../constants.js";
 import { destructiveAnnotations } from "../annotations.js";
 import { toolError } from "../utility.js";
 
@@ -63,7 +64,7 @@ export function registerClearCart(server: McpServer, context: AppContext) {
                 text:
                   `Clear all ${cart.total_count} items from cart ${cart.id}?\n` +
                   `Confirmation token: ${confirmation.token}\n` +
-                  "Call clear_cart again with the confirmationToken within 5 minutes.",
+                  `Call clear_cart again with the confirmationToken within ${CONFIRMATION_TTL_MINUTES} minutes.`,
               },
             ],
             structuredContent: {

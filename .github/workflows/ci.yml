@@ -16,7 +16,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run typecheck:tests
-      - run: npm run test:all
+      - run: npm run lint
+      - run: npm run test:integration
       - run: npm run coverage
       - run: npm run build
       - run: node dist/index.js < /dev/null

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  PicnicGateway,
+  type PicnicClientInstance,
   withTimeout,
 } from "../../src/tools/client.js";
 import {
@@ -10,6 +12,14 @@ import {
 } from "../../src/errors.js";
 
 describe("Picnic client utilities", () => {
+  const testConfig = {
+    authKey: "auth-key",
+    countryCode: "NL" as const,
+    apiVersion: "15",
+    locale: "nl-NL",
+    timeZone: "Europe/Amsterdam",
+  } as const;
+
   it("times out stalled requests", async () => {
     await expect(
       withTimeout(new Promise<never>(() => {}), 1),
@@ -30,5 +40,42 @@ describe("Picnic client utilities", () => {
     expect(normalizeUpstreamError(new Error("invalid product"))).toBeInstanceOf(
       UpstreamError,
     );
+  });
+
+  it("coalesces concurrent authentication validation", async () => {
+    let finishValidation!: () => void;
+    const validation = new Promise<void>((resolve) => {
+      finishValidation = resolve;
+    });
+    const client = {
+      cart: { getCart: vi.fn(() => validation) },
+    } as unknown as PicnicClientInstance;
+    const factory = vi.fn(() => client);
+    const gateway = new PicnicGateway(testConfig, factory);
+
+    const first = gateway.validateAuth();
+    const second = gateway.validateAuth();
+    expect(client.cart.getCart).toHaveBeenCalledOnce();
+    finishValidation();
+    await Promise.all([first, second]);
+
+    expect(factory).toHaveBeenCalledOnce();
+    expect(gateway.getClient()).toBe(client);
+  });
+
+  it("retries authentication after a failed validation", async () => {
+    const client = {
+      cart: {
+        getCart: vi
+          .fn()
+          .mockRejectedValueOnce(new Error("invalid product"))
+          .mockResolvedValueOnce({}),
+      },
+    } as unknown as PicnicClientInstance;
+    const gateway = new PicnicGateway(testConfig, () => client);
+
+    await expect(gateway.validateAuth()).rejects.toBeInstanceOf(UpstreamError);
+    await expect(gateway.validateAuth()).resolves.toBeUndefined();
+    expect(client.cart.getCart).toHaveBeenCalledTimes(2);
   });
 });

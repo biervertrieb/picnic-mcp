@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+} from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
 
 import { registerPlaceOrder } from "../../src/tools/place-order.js";
@@ -32,24 +36,31 @@ function createCart(stateToken = "cart-state-1") {
   };
 }
 
+function createMockClient() {
+  return {
+    cart: {
+      confirmOrder: vi.fn(),
+      getCart: vi.fn(),
+      getMinimumOrderValue: vi.fn().mockResolvedValue({
+        slot_id: "slot_1",
+        minimum_order_value: 2000,
+      }),
+      getOrderStatus: vi.fn(),
+    },
+  };
+}
+
 describe("place_order", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      cart: {
-        confirmOrder: vi.fn(),
-        getCart: vi.fn(),
-        getMinimumOrderValue: vi.fn().mockResolvedValue({
-          slot_id: "slot_1",
-          minimum_order_value: 2000,
-        }),
-        getOrderStatus: vi.fn(),
-      },
-    };
-    registerPlaceOrder(server as any, createTestContext(mockClient));
+    mockClient = createMockClient();
+    registerPlaceOrder(
+      asMcpServer(server),
+      createTestContext(mockClient),
+    );
   });
 
   it("returns a state-bound preview without placing the order", async () => {

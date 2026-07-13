@@ -1,25 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestContext, createTestServer } from "../mocks/test-server.js";
+import {
+  asMcpServer,
+  createTestContext,
+  createTestServer,
+  structuredContent,
+} from "../mocks/test-server.js";
 import { formatPrice } from "../../src/tools/utility.js";
 
 import { registerGetProductDetails } from "../../src/tools/get-product-details.js";
 import { registerSearchProducts } from "../../src/tools/search-products.js";
 
+function createMockClient() {
+  return {
+    catalog: {
+      search: vi.fn(),
+      getProductDetails: vi.fn(),
+    },
+  };
+}
+
 describe("catalog tools", () => {
   let server: ReturnType<typeof createTestServer>;
-  let mockClient: any;
+  let mockClient: ReturnType<typeof createMockClient>;
 
   beforeEach(() => {
     server = createTestServer();
-    mockClient = {
-      catalog: {
-        search: vi.fn(),
-        getProductDetails: vi.fn(),
-      },
-    };
+    mockClient = createMockClient();
     const context = createTestContext(mockClient);
-    registerSearchProducts(server as any, context);
-    registerGetProductDetails(server as any, context);
+    registerSearchProducts(asMcpServer(server), context);
+    registerGetProductDetails(asMcpServer(server), context);
   });
 
   it("returns actionable product IDs from search", async () => {
@@ -52,11 +61,12 @@ describe("catalog tools", () => {
       limit: 2,
     });
 
-    expect((result as any).structuredContent).toMatchObject({
+    const content = structuredContent(result);
+    expect(content).toMatchObject({
       total: 3,
       truncated: true,
     });
-    expect((result as any).structuredContent.results).toHaveLength(2);
+    expect(content.results).toHaveLength(2);
   });
 
   it("cleans product markup, deduplicates details, and shows bundle IDs", async () => {

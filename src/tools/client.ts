@@ -1,5 +1,6 @@
 import PicnicClient from "picnic-api";
 import { config, type AppConfig } from "../config.js";
+import { AUTH_VALIDATION_TTL_MS } from "../constants.js";
 import {
   AuthenticationError,
   RequestTimeoutError,
@@ -19,7 +20,6 @@ import type {
 } from "picnic-api/lib/domains/delivery/types.js";
 import type { ProductDetails } from "picnic-api/lib/domains/catalog/types.js";
 
-const AUTH_VALIDATION_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -99,7 +99,13 @@ export class PicnicGateway implements PicnicAccess {
   private validationPromise: Promise<void> | null = null;
   private validatedAt = 0;
 
-  constructor(private readonly clientConfig: AppConfig = config) {}
+  constructor(
+    private readonly clientConfig: AppConfig = config,
+    private readonly clientFactory: (
+      authKey: string,
+      clientConfig: AppConfig,
+    ) => PicnicClientInstance = createClient,
+  ) {}
 
   async validateAuth(): Promise<void> {
     if (
@@ -116,7 +122,7 @@ export class PicnicGateway implements PicnicAccess {
     }
 
     this.validationPromise = (async () => {
-      const candidate = createClient(authKey, this.clientConfig);
+      const candidate = this.clientFactory(authKey, this.clientConfig);
       try {
         await candidate.cart.getCart();
         this.client = candidate;
@@ -137,7 +143,10 @@ export class PicnicGateway implements PicnicAccess {
     if (!this.clientConfig.authKey) {
       throw new AuthenticationError();
     }
-    this.client = createClient(this.clientConfig.authKey, this.clientConfig);
+    this.client = this.clientFactory(
+      this.clientConfig.authKey,
+      this.clientConfig,
+    );
     return this.client;
   }
 }

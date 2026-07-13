@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
+import { DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT } from "../constants.js";
 import { formatPrice, toolError } from "./utility.js";
 import { readOnlyAnnotations } from "./annotations.js";
 import { searchQuerySchema } from "./schemas.js";
@@ -21,9 +22,9 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
           .number()
           .int()
           .min(1)
-          .max(50)
+          .max(MAX_SEARCH_LIMIT)
           .optional()
-          .default(20)
+          .default(DEFAULT_SEARCH_LIMIT)
           .describe("Maximum results to return (default: 20, max: 50)"),
       }),
       outputSchema: z.object({
@@ -60,7 +61,7 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
           };
         }
 
-        const shown = results.slice(0, limit ?? 20);
+        const shown = results.slice(0, limit ?? DEFAULT_SEARCH_LIMIT);
         const lines = shown.map((r, i: number) => {
           const price = formatPrice(r.display_price);
           return `${i + 1}. ${r.name} — ${price} (${r.unit_quantity}) · ID: ${r.id}`;
