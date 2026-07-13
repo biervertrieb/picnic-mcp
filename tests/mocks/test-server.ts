@@ -38,28 +38,47 @@ export function structuredContent(result: TestToolResult): Record<string, unknow
  * The real McpServer.registerTool signature is:
  *   registerTool(name, metadata, handler) => void
  *
- * This mock captures the handler so tests can invoke it directly with args,
- * bypassing the MCP transport layer entirely.
+ * This mock captures schemas and handlers so unit calls apply the same input
+ * defaults and structured-output validation as the MCP boundary.
  */
 export function createTestServer() {
-  const handlers = new Map<
-    string,
-    (args: Record<string, unknown>) => Promise<TestToolResult>
-  >();
+  type Schema = { parse(value: unknown): unknown };
+  type Registration = {
+    handler: (args: Record<string, unknown>) => Promise<TestToolResult>;
+    inputSchema?: Schema;
+    outputSchema?: Schema;
+  };
+  const registrations = new Map<string, Registration>();
 
   return {
     registerTool(
       name: string,
-      _meta: { title?: string; description?: string },
+      meta: {
+        title?: string;
+        description?: string;
+        inputSchema?: Schema;
+        outputSchema?: Schema;
+      },
       handler: (args: Record<string, unknown>) => Promise<TestToolResult>,
     ) {
-      handlers.set(name, handler);
+      registrations.set(name, {
+        handler,
+        inputSchema: meta.inputSchema,
+        outputSchema: meta.outputSchema,
+      });
     },
     async callTool(name: string, args: Record<string, unknown>) {
-      const h = handlers.get(name);
-      if (!h) throw new Error(`No tool registered: ${name}`);
-      return await h(args);
+      const registration = registrations.get(name);
+      if (!registration) throw new Error(`No tool registered: ${name}`);
+      const parsedArgs = registration.inputSchema
+        ? (registration.inputSchema.parse(args) as Record<string, unknown>)
+        : args;
+      const result = await registration.handler(parsedArgs);
+      if (!result.isError && result.structuredContent) {
+        registration.outputSchema?.parse(result.structuredContent);
+      }
+      return result;
     },
-    registeredTools: () => Array.from(handlers.keys()),
+    registeredTools: () => Array.from(registrations.keys()),
   };
 }

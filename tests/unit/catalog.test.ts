@@ -69,6 +69,13 @@ describe("catalog tools", () => {
     expect(content.results).toHaveLength(2);
   });
 
+  it("rejects invalid input before calling the handler", async () => {
+    await expect(
+      server.callTool("search_products", { query: "milk", limit: 51 }),
+    ).rejects.toThrow();
+    expect(mockClient.catalog.search).not.toHaveBeenCalled();
+  });
+
   it("cleans product markup, deduplicates details, and shows bundle IDs", async () => {
     mockClient.catalog.getProductDetails.mockResolvedValue({
       name: "Bananas",
