@@ -19,6 +19,7 @@ describe("delivery slots", () => {
     mockClient = {
       cart: {
         getDeliverySlots: vi.fn(),
+        getCart: vi.fn(),
         setDeliverySlot: vi.fn(),
       },
     };
@@ -76,9 +77,12 @@ describe("delivery slots", () => {
       mockClient.cart.getDeliverySlots.mockResolvedValue({
         delivery_slots: [
           {
+            slot_id: "slot_invalid",
             window_start: "not-a-date",
             window_end: "also-not-a-date",
             is_available: true,
+            selected: false,
+            reserved: false,
           },
         ],
       });
@@ -86,7 +90,11 @@ describe("delivery slots", () => {
       const result = await server.callTool("get_delivery_slots", {});
 
       expect(result.isError).toBeUndefined();
-      expect(result.content[0].text).toContain("[Invalid slot date]");
+      expect(result.content[0].text).toContain("Invalid date");
+      expect(result.content[0].text).toContain("ID: slot_invalid");
+      expect((result as any).structuredContent.slots[0].slotId).toBe(
+        "slot_invalid",
+      );
     });
 
     it("returns error when SDK throws", async () => {
@@ -113,11 +121,26 @@ describe("delivery slots", () => {
 
     it("returns error when SDK throws", async () => {
       mockClient.cart.setDeliverySlot.mockRejectedValue(new Error("slot not available"));
+      mockClient.cart.getCart.mockResolvedValue({ selected_slot: null });
 
       const result = await server.callTool("set_delivery_slot", { slotId: "slot_invalid" });
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to set delivery slot");
+    });
+
+    it("reconciles a slot mutation that succeeded after an ambiguous error", async () => {
+      mockClient.cart.setDeliverySlot.mockRejectedValue(new Error("network error"));
+      mockClient.cart.getCart.mockResolvedValue({
+        selected_slot: { slot_id: "slot_123" },
+      });
+
+      const result = await server.callTool("set_delivery_slot", {
+        slotId: "slot_123",
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("slot_123 selected");
     });
   });
 });

@@ -198,7 +198,7 @@ describe("cart tools", () => {
           {
             type: "ORDER_LINE" as const,
             id: "line1",
-            items: [{ type: "ORDER_ARTICLE" as const, id: "s1", name: "Water", unit_quantity: "6 x 500 ml", decorators: [{ type: "QUANTITY", quantity: 2 }] }],
+            items: [{ type: "ORDER_ARTICLE" as const, id: "s1", name: "Water", unit_quantity: "6 x 500 ml", price: 150, decorators: [{ type: "QUANTITY", quantity: 2 }] }],
             display_price: 250,
           },
         ],
@@ -215,6 +215,11 @@ describe("cart tools", () => {
       expect(result.content[0].text).toContain("x2");
       expect(result.content[0].text).toContain("ID: s1");
       expect(result.content[0].text).toContain(formatPrice(250));
+      expect((result as any).structuredContent.items[0]).toMatchObject({
+        productId: "s1",
+        unitPrice: 150,
+      });
+      expect((result as any).structuredContent.items[0].linePrice).toBeUndefined();
     });
 
     it("returns error when SDK throws", async () => {

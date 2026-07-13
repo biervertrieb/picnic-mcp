@@ -117,7 +117,10 @@ describe("deliveries", () => {
             items: [
               {
                 display_price: 2500,
-                items: [{ name: "Water", unit_quantity: "6 x 500 ml", decorators: [] }],
+                items: [
+                  { id: "water", name: "Water", unit_quantity: "6 x 500 ml", price: 150, decorators: [] },
+                  { id: "juice", name: "Juice", unit_quantity: "1 l", price: 200, decorators: [{ type: "QUANTITY", quantity: 2 }] },
+                ],
               },
             ],
           },
@@ -132,6 +135,9 @@ describe("deliveries", () => {
       expect(text).toContain("Delivery del_1");
       expect(text).toContain("Status: COMPLETED");
       expect(text).toContain("Water");
+      expect(text).toContain("Juice");
+      expect(text.match(/Line total:/g)).toHaveLength(1);
+      expect((result as any).structuredContent.orders[0].itemCount).toBe(3);
     });
 
     it("returns slot info for CURRENT deliveries", async () => {
@@ -200,7 +206,7 @@ describe("deliveries", () => {
           items: [
             {
               display_price: 2500,
-              items: [{ name: "Milk", unit_quantity: "", decorators: [] }],
+              items: [{ id: "milk", name: "Milk", unit_quantity: "", price: 2500, decorators: [] }],
             },
           ],
         },
@@ -289,6 +295,43 @@ describe("deliveries", () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("status COMPLETED");
+      expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
+    });
+
+    it("rejects cancellation when item quantities change after preview", async () => {
+      mockClient.delivery.getDelivery
+        .mockResolvedValueOnce(delivery)
+        .mockResolvedValueOnce({
+          ...delivery,
+          orders: [
+            {
+              ...delivery.orders[0],
+              items: [
+                {
+                  ...delivery.orders[0].items[0],
+                  items: [
+                    {
+                      ...delivery.orders[0].items[0].items[0],
+                      decorators: [{ type: "QUANTITY", quantity: 2 }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+
+      const preview = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+        confirmationToken,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("state changed");
       expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
     });
 

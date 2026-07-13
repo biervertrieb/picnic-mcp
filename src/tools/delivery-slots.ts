@@ -9,7 +9,10 @@ import {
   publicErrorMessage,
 } from "./utility.js";
 import { withCartMutation } from "./mutation-coordinator.js";
-import { additiveAnnotations, readOnlyAnnotations } from "./annotations.js";
+import {
+  destructiveIdempotentAnnotations,
+  readOnlyAnnotations,
+} from "./annotations.js";
 import { externalIdSchema } from "./schemas.js";
 
 export function registerGetDeliverySlots(server: McpServer) {
@@ -55,18 +58,6 @@ export function registerGetDeliverySlots(server: McpServer) {
         for (const slot of result.delivery_slots.slice(0, 10)) {
           const start = new Date(slot.window_start);
           const end = new Date(slot.window_end);
-          if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-            text += `[Invalid slot date]\n`;
-            continue;
-          }
-          const day = formatDate(start, {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-          });
-          const startTime = formatTime(start);
-          const endTime = formatTime(end);
-
           const status = slot.is_available ? "Available" : "Unavailable";
           const minOrder =
             slot.minimum_order_value !== undefined
@@ -78,6 +69,20 @@ export function registerGetDeliverySlots(server: McpServer) {
             slot.reserved ? "reserved" : "",
             slot.unavailability_reason || "",
           ].filter(Boolean);
+
+          if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+            text += `Invalid date — ${status}${minOrder}\n`;
+            text += `  ID: ${slot.slot_id}${flags.length ? ` (${flags.join(", ")})` : ""}\n`;
+            continue;
+          }
+          const day = formatDate(start, {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          });
+          const startTime = formatTime(start);
+          const endTime = formatTime(end);
+
           text += `${day} ${startTime}-${endTime} — ${status}${minOrder}\n`;
           text += `  ID: ${slot.slot_id}${flags.length ? ` (${flags.join(", ")})` : ""}\n`;
         }
@@ -123,7 +128,7 @@ export function registerSetDeliverySlot(server: McpServer) {
       title: "Set Delivery Slot",
       description:
         "Select a delivery slot by its ID. Use get_delivery_slots to find available slot IDs.",
-      annotations: additiveAnnotations,
+      annotations: destructiveIdempotentAnnotations,
       inputSchema: z.object({
         slotId: externalIdSchema.describe(
           "Delivery slot ID from get_delivery_slots",
@@ -138,9 +143,19 @@ export function registerSetDeliverySlot(server: McpServer) {
       try {
         await validateAuth();
         const client = getPicnicClient();
-        const cart = await withCartMutation(() =>
-          client.cart.setDeliverySlot(slotId),
-        );
+        const cart = await withCartMutation(async () => {
+          try {
+            return await client.cart.setDeliverySlot(slotId);
+          } catch (error) {
+            try {
+              const current = await client.cart.getCart();
+              if (current.selected_slot?.slot_id === slotId) return current;
+            } catch {
+              // Preserve the original mutation failure when reconciliation fails.
+            }
+            throw error;
+          }
+        });
         if (cart.selected_slot?.slot_id !== slotId) {
           throw new Error("Picnic did not select the requested delivery slot.");
         }

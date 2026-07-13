@@ -74,6 +74,24 @@ describe("place_order", () => {
     expect(mockClient.cart.confirmOrder).not.toHaveBeenCalled();
   });
 
+  it("preserves a zero checkout total", async () => {
+    mockClient.cart.getCart.mockResolvedValue({
+      ...createCart(),
+      checkout_total_price: 0,
+    });
+    mockClient.cart.getMinimumOrderValue.mockResolvedValue({
+      slot_id: "slot_1",
+      minimum_order_value: 0,
+    });
+
+    const result = await server.callTool("place_order", {
+      orderId: "o_abc123",
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain(`Total: ${formatPrice(0)}`);
+  });
+
   it("places the order with a matching confirmation token and unchanged state", async () => {
     mockClient.cart.getCart.mockResolvedValue(createCart());
     mockClient.cart.confirmOrder.mockResolvedValue({

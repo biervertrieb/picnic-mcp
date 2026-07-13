@@ -26,6 +26,12 @@ import { externalIdSchema } from "./schemas.js";
 function getDeliveryState(detail: DeliveryDetail): string {
   return JSON.stringify({
     status: detail.status,
+    deliveryTime: detail.delivery_time
+      ? {
+          start: detail.delivery_time.start,
+          end: detail.delivery_time.end,
+        }
+      : null,
     slot: detail.slot
       ? {
           slotId: detail.slot.slot_id,
@@ -41,6 +47,19 @@ function getDeliveryState(detail: DeliveryDetail): string {
         cancellable: order.cancellable,
         cancellationTime: order.cancellation_time,
         totalPrice: order.total_price,
+        checkoutTotalPrice: order.checkout_total_price,
+        totalSavings: order.total_savings,
+        depositBreakdown: order.deposit_breakdown,
+        items: order.items
+          .flatMap((line) =>
+            line.items.map((article) => ({
+              id: article.id,
+              quantity: getArticleQuantity(article),
+              unitPrice: article.price,
+              linePrice: line.display_price,
+            })),
+          )
+          .sort((a, b) => a.id.localeCompare(b.id)),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
@@ -125,20 +144,19 @@ export function registerGetDeliveries(server: McpServer) {
           if (a.status === "CURRENT" && b.status !== "CURRENT") return -1;
           if (b.status === "CURRENT" && a.status !== "CURRENT") return 1;
 
-          const getTimestamp = (d: Delivery): number => {
-            if (d.slot?.window_start)
-              return new Date(d.slot.window_start).getTime();
-            if (d.delivery_time?.start)
-              return new Date(d.delivery_time.start).getTime();
-            if (d.eta2?.end) return new Date(d.eta2.end).getTime();
-            return 0;
+          const getTimestamp = (d: Delivery): number | null => {
+            const raw =
+              d.delivery_time?.start ?? d.slot?.window_start ?? d.eta2?.end;
+            if (!raw) return null;
+            const timestamp = new Date(raw).getTime();
+            return Number.isNaN(timestamp) ? null : timestamp;
           };
 
           const tsA = getTimestamp(a);
           const tsB = getTimestamp(b);
-          // Filter out deliveries with invalid dates
-          if (isNaN(tsA)) return 1;
-          if (isNaN(tsB)) return -1;
+          if (tsA === null && tsB === null) return 0;
+          if (tsA === null) return 1;
+          if (tsB === null) return -1;
           return tsB - tsA;
         });
 
@@ -292,17 +310,16 @@ export function registerGetDeliveryDetails(server: McpServer) {
 
           let totalItemCount = 0;
           for (const line of order.items) {
-            const article = line.items[0];
-            if (!article) continue;
-            const name = article.name || "Unknown";
-            const qty = article.unit_quantity
-              ? ` ${article.unit_quantity}`
-              : "";
-
-            const count = getArticleQuantity(article);
-            totalItemCount += count;
-
-            text += `  - ${name} x${count}${qty} — ${formatPrice(line.display_price)}\n`;
+            for (const article of line.items) {
+              const name = article.name || "Unknown";
+              const qty = article.unit_quantity
+                ? ` ${article.unit_quantity}`
+                : "";
+              const count = getArticleQuantity(article);
+              totalItemCount += count;
+              text += `  - ${name} x${count}${qty}\n`;
+            }
+            text += `    Line total: ${formatPrice(line.display_price)}\n`;
           }
 
           text += `  (${totalItemCount} items)\n`;
@@ -429,10 +446,9 @@ export function registerCancelDelivery(server: McpServer) {
           for (const order of detail.orders) {
             let totalItems = 0;
             for (const line of order.items) {
-              const article = line.items[0];
-              if (!article) continue;
-              const count = getArticleQuantity(article);
-              totalItems += count;
+              for (const article of line.items) {
+                totalItems += getArticleQuantity(article);
+              }
             }
             text += `Order ${order.id}: ${formatPrice(order.total_price)} (${totalItems} items)\n`;
           }
@@ -540,11 +556,30 @@ export function registerTrackDelivery(server: McpServer) {
           client.delivery.getDeliveryScenario(deliveryId),
         ]);
 
+        const positionValue =
+          position.status === "fulfilled" ? position.value : null;
+        const positionComplete = Boolean(
+          positionValue &&
+            Number.isFinite(positionValue.eta) &&
+            positionValue.eta_window?.start &&
+            positionValue.eta_window.end &&
+            !Number.isNaN(new Date(positionValue.eta).getTime()) &&
+            !Number.isNaN(
+              new Date(positionValue.eta_window.start).getTime(),
+            ) &&
+            !Number.isNaN(new Date(positionValue.eta_window.end).getTime()),
+        );
+        const driverName =
+          scenario.status === "fulfilled"
+            ? scenario.value?.driver?.name?.trim()
+            : undefined;
+        const scenarioComplete = Boolean(driverName);
+
         let text = `Tracking delivery ${deliveryId}\n\n`;
 
         // ETA from position
-        if (position.status === "fulfilled" && position.value) {
-          const pos = position.value;
+        if (position.status === "fulfilled" && positionValue) {
+          const pos = positionValue;
           if (!pos.eta || !pos.eta_window?.start || !pos.eta_window.end) {
             text += `Position data incomplete.\n`;
           } else {
@@ -569,6 +604,8 @@ export function registerTrackDelivery(server: McpServer) {
           const message = publicErrorMessage(position.reason);
           logError("track_delivery.position", position.reason);
           text += `Position data unavailable: ${message}\n`;
+        } else {
+          text += `Position data incomplete.\n`;
         }
 
         // Driver from scenario
@@ -603,20 +640,13 @@ export function registerTrackDelivery(server: McpServer) {
           content: [{ type: "text", text }],
           structuredContent: {
             deliveryId,
-            eta:
-              position.status === "fulfilled" && position.value
-                ? position.value.eta
-                : null,
-            driver:
-              scenario.status === "fulfilled" && scenario.value?.driver?.name
-                ? scenario.value.driver.name
-                : null,
+            eta: positionComplete ? positionValue!.eta : null,
+            driver: driverName || null,
             enRoute:
-              position.status === "fulfilled" && position.value
-                ? position.value.scenario_in_progress
+              position.status === "fulfilled" && positionValue
+                ? positionValue.scenario_in_progress
                 : null,
-            partial:
-              position.status === "rejected" || scenario.status === "rejected",
+            partial: !positionComplete || !scenarioComplete,
           },
         };
       } catch (err) {

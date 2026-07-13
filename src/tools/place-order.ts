@@ -70,7 +70,7 @@ export function registerPlaceOrder(server: McpServer) {
           if (minimum.slot_id !== selectedSlot.slot_id) {
             throw new Error("The minimum order value belongs to another slot.");
           }
-          const total = cart.checkout_total_price || cart.total_price;
+          const total = cart.checkout_total_price ?? cart.total_price;
           if (total < minimum.minimum_order_value) {
             throw new Error(
               `Cart total is ${formatPrice(minimum.minimum_order_value - total)} below the minimum order value.`,
@@ -78,7 +78,7 @@ export function registerPlaceOrder(server: McpServer) {
           }
           let text = `Place order ${orderId}?\n`;
           text += `Items: ${cart.total_count}\n`;
-          text += `Total: ${formatPrice(cart.checkout_total_price || cart.total_price)}\n`;
+          text += `Total: ${formatPrice(total)}\n`;
 
           if (selectedSlot?.window_start && selectedSlot.window_end) {
             const start = new Date(selectedSlot.window_start);

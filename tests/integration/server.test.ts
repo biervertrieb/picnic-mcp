@@ -77,6 +77,9 @@ describe("MCP server", () => {
       tools.find((tool) => tool.name === "place_order")?.annotations
         ?.destructiveHint,
     ).toBe(true);
+    const setSlot = tools.find((tool) => tool.name === "set_delivery_slot");
+    expect(setSlot?.annotations?.destructiveHint).toBe(true);
+    expect(setSlot?.annotations?.idempotentHint).toBe(true);
   });
 
   it("applies schemas and returns validated structured content", async () => {

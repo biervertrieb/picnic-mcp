@@ -18,3 +18,8 @@ export const destructiveAnnotations = {
   idempotentHint: false,
   openWorldHint: true,
 } as const;
+
+export const destructiveIdempotentAnnotations = {
+  ...destructiveAnnotations,
+  idempotentHint: true,
+} as const;

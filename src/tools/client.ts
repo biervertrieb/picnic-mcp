@@ -15,6 +15,20 @@ let validationPromise: Promise<void> | null = null;
 let validatedAt = 0;
 const AUTH_VALIDATION_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20_000;
+const NON_CANCELLABLE_MUTATIONS = new Set([
+  "addProductToCart",
+  "addProductsToCart",
+  "removeProductFromCart",
+  "removeGroupFromCart",
+  "clearCart",
+  "setDeliverySlot",
+  "confirmOrder",
+  "cancelDelivery",
+]);
+
+export function shouldTimeoutRequest(method: PropertyKey): boolean {
+  return !NON_CANCELLABLE_MUTATIONS.has(String(method));
+}
 
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -51,7 +65,7 @@ function createClient(authKey: string): InstanceType<typeof PicnicClient> {
         if (typeof value === "function") {
           return (...args: unknown[]) => {
             const result = Reflect.apply(value, object, args);
-            return result instanceof Promise
+            return result instanceof Promise && shouldTimeoutRequest(property)
               ? withTimeout(result, REQUEST_TIMEOUT_MS)
               : result;
           };

@@ -29,7 +29,7 @@ describe("track_delivery", () => {
 
   describe("successful tracking", () => {
     it("returns ETA, window, and driver info when both calls succeed", async () => {
-      const eta = new Date(Date.now() + 30 * 60 * 1000).toISOString(); // 30 mins from now
+      const eta = Date.now() + 30 * 60 * 1000;
       mockClient.delivery.getDeliveryPosition.mockResolvedValue({
         eta: eta,
         eta_window: {
@@ -52,6 +52,7 @@ describe("track_delivery", () => {
       expect(text).toContain("Window");
       expect(text).toContain("En route: Yes");
       expect(text).toContain("Driver: Jan de Vries");
+      expect((result as any).structuredContent.partial).toBe(false);
     });
 
     it("handles missing eta_window gracefully", async () => {
@@ -66,6 +67,7 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Position data incomplete");
+      expect((result as any).structuredContent.partial).toBe(true);
     });
 
     it("handles invalid date formats in position data", async () => {
@@ -80,6 +82,10 @@ describe("track_delivery", () => {
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("ETA: invalid date");
+      expect((result as any).structuredContent).toMatchObject({
+        eta: null,
+        partial: true,
+      });
     });
   });
 

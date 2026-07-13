@@ -34,7 +34,7 @@ export function registerGetCart(server: McpServer) {
             name: z.string(),
             count: z.number().int(),
             unitQuantity: z.string(),
-            linePrice: z.number(),
+            unitPrice: z.number(),
           }),
         ),
         selectedSlot: z
@@ -90,8 +90,9 @@ export function registerGetCart(server: McpServer) {
             const count = getArticleQuantity(article);
             text += `${article.name || "Unknown"} x${count}`;
             if (article.unit_quantity) text += ` (${article.unit_quantity})`;
-            text += ` — ${formatPrice(line.display_price)} · ID: ${article.id}\n`;
+            text += ` — ${formatPrice(article.price)} each · ID: ${article.id}\n`;
           }
+          text += `Line total: ${formatPrice(line.display_price)}\n`;
         }
 
         if (cart.deposit_breakdown.length > 0) {
@@ -114,7 +115,7 @@ export function registerGetCart(server: McpServer) {
                 name: article.name || "Unknown",
                 count: getArticleQuantity(article),
                 unitQuantity: article.unit_quantity || "",
-                linePrice: line.display_price,
+                unitPrice: article.price,
               })),
             ),
             selectedSlot: selectedSlot
