@@ -1,3 +1,6 @@
+import { MUTATION_QUEUE_TIMEOUT_MS } from "../constants.js";
+import { RequestTimeoutError } from "../errors.js";
+
 type LockName = "cart" | "delivery";
 
 export class MutationCoordinator {
@@ -5,6 +8,10 @@ export class MutationCoordinator {
     cart: Promise.resolve(),
     delivery: Promise.resolve(),
   };
+
+  constructor(
+    private readonly actionTimeoutMs = MUTATION_QUEUE_TIMEOUT_MS,
+  ) {}
 
   private async withLock<T>(
     name: LockName,
@@ -17,9 +24,17 @@ export class MutationCoordinator {
     });
 
     await previous;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await action();
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new RequestTimeoutError()),
+          this.actionTimeoutMs,
+        );
+      });
+      return await Promise.race([action(), timeout]);
     } finally {
+      if (timer) clearTimeout(timer);
       release();
     }
   }

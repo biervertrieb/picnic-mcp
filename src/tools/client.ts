@@ -1,6 +1,9 @@
 import PicnicClient from "picnic-api";
 import { config, type AppConfig } from "../config.js";
-import { AUTH_VALIDATION_TTL_MS } from "../constants.js";
+import {
+  AUTH_VALIDATION_TTL_MS,
+  REQUEST_TIMEOUT_MS,
+} from "../constants.js";
 import {
   AuthenticationError,
   RequestTimeoutError,
@@ -20,7 +23,6 @@ import type {
 } from "picnic-api/lib/domains/delivery/types.js";
 import type { ProductDetails } from "picnic-api/lib/domains/catalog/types.js";
 
-const REQUEST_TIMEOUT_MS = 20_000;
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
@@ -42,13 +44,54 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<
 
 export type PicnicClientInstance = InstanceType<typeof PicnicClient>;
 
-function withReadDeadline<TArgs extends unknown[], TResult>(
-  method: (...args: TArgs) => Promise<TResult>,
-): (...args: TArgs) => Promise<TResult> {
-  return (...args) =>
-    withTimeout(method(...args), REQUEST_TIMEOUT_MS).catch((error) => {
-      throw normalizeUpstreamError(error);
+type PicnicHttpClient = Pick<
+  PicnicClientInstance,
+  "baseHeaders" | "picnicHeaders" | "url"
+>;
+
+export async function sendPicnicRequest<TResponse>(
+  http: PicnicHttpClient,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  requestPath: string,
+  data: unknown = null,
+  includePicnicHeaders = false,
+  isImageRequest = false,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  fetchRequest: typeof fetch = fetch,
+): Promise<TResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const headers = new Headers({
+      ...http.baseHeaders,
+      ...(includePicnicHeaders && http.picnicHeaders),
     });
+    const requestUrl = /^https?:\/\//.test(requestPath)
+      ? requestPath
+      : `${http.url}${requestPath}`;
+    const response = await fetchRequest(requestUrl, {
+      method,
+      headers,
+      body: data ? JSON.stringify(data) : null,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new AuthenticationError();
+      }
+      throw new Error(`Picnic API returned HTTP ${response.status}.`);
+    }
+    if (isImageRequest) return (await response.arrayBuffer()) as TResponse;
+    if (response.body !== null) return (await response.json()) as TResponse;
+    return undefined as TResponse;
+  } catch (error) {
+    if (controller.signal.aborted) throw new RequestTimeoutError({ cause: error });
+    throw normalizeUpstreamError(error);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function createClient(
@@ -60,32 +103,15 @@ function createClient(
     authKey,
     apiVersion: clientConfig.apiVersion,
   });
-  raw.catalog.search = withReadDeadline(raw.catalog.search.bind(raw.catalog));
-  raw.catalog.getProductDetails = withReadDeadline(
-    raw.catalog.getProductDetails.bind(raw.catalog),
-  );
-  raw.cart.getCart = withReadDeadline(raw.cart.getCart.bind(raw.cart));
-  raw.cart.getDeliverySlots = withReadDeadline(
-    raw.cart.getDeliverySlots.bind(raw.cart),
-  );
-  raw.cart.getMinimumOrderValue = withReadDeadline(
-    raw.cart.getMinimumOrderValue.bind(raw.cart),
-  );
-  raw.cart.getOrderStatus = withReadDeadline(
-    raw.cart.getOrderStatus.bind(raw.cart),
-  );
-  raw.delivery.getDeliveries = withReadDeadline(
-    raw.delivery.getDeliveries.bind(raw.delivery),
-  );
-  raw.delivery.getDelivery = withReadDeadline(
-    raw.delivery.getDelivery.bind(raw.delivery),
-  );
-  raw.delivery.getDeliveryPosition = withReadDeadline(
-    raw.delivery.getDeliveryPosition.bind(raw.delivery),
-  );
-  raw.delivery.getDeliveryScenario = withReadDeadline(
-    raw.delivery.getDeliveryScenario.bind(raw.delivery),
-  );
+  raw.sendRequest = ((method, requestPath, data, includeHeaders, imageRequest) =>
+    sendPicnicRequest(
+      raw,
+      method,
+      requestPath,
+      data,
+      includeHeaders,
+      imageRequest,
+    )) as typeof raw.sendRequest;
   return raw;
 }
 

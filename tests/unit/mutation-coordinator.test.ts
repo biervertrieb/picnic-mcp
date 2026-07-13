@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MutationCoordinator } from "../../src/tools/mutation-coordinator.js";
 
 describe("mutation coordinator", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("serializes cart mutations", async () => {
     const coordinator = new MutationCoordinator();
     const events: string[] = [];
@@ -60,5 +64,24 @@ describe("mutation coordinator", () => {
     );
     release();
     await firstMutation;
+  });
+
+  it("releases a queue when an action never settles", async () => {
+    vi.useFakeTimers();
+    const coordinator = new MutationCoordinator(100);
+    const events: string[] = [];
+    const first = coordinator.withCart(async () => {
+      events.push("first:start");
+      await new Promise<never>(() => {});
+    });
+    const firstResult = expect(first).rejects.toThrow("timed out");
+    const second = coordinator.withCart(async () => {
+      events.push("second:start");
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+    await firstResult;
+    await second;
+    expect(events).toEqual(["first:start", "second:start"]);
   });
 });

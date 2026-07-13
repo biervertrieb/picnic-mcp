@@ -1,6 +1,8 @@
 export const SERVER_VERSION = "1.0.0";
 export const DEFAULT_API_VERSION = "15";
 export const AUTH_VALIDATION_TTL_MS = 5 * 60 * 1000;
+export const REQUEST_TIMEOUT_MS = 20_000;
+export const MUTATION_QUEUE_TIMEOUT_MS = 90_000;
 export const CONFIRMATION_TTL_MINUTES = 5;
 export const CONFIRMATION_TTL_MS = CONFIRMATION_TTL_MINUTES * 60 * 1000;
 export const DEFAULT_SEARCH_LIMIT = 20;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PicnicGateway,
+  sendPicnicRequest,
   type PicnicClientInstance,
   withTimeout,
 } from "../../src/tools/client.js";
@@ -77,5 +78,37 @@ describe("Picnic client utilities", () => {
     await expect(gateway.validateAuth()).rejects.toBeInstanceOf(UpstreamError);
     await expect(gateway.validateAuth()).resolves.toBeUndefined();
     expect(client.cart.getCart).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts stalled HTTP requests at the transport boundary", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetchRequest = vi.fn(
+      (_input: string | URL | Request, init?: RequestInit) => {
+        requestSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          requestSignal?.addEventListener("abort", () => {
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        });
+      },
+    );
+
+    const request = sendPicnicRequest(
+      {
+        url: "https://example.invalid/api",
+        baseHeaders: {},
+        picnicHeaders: {},
+      },
+      "POST",
+      "/cart/add_product",
+      { product_id: "s123", count: 1 },
+      true,
+      false,
+      1,
+      fetchRequest,
+    );
+
+    await expect(request).rejects.toBeInstanceOf(RequestTimeoutError);
+    expect(requestSignal?.aborted).toBe(true);
   });
 });
