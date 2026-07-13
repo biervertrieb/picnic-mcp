@@ -14,6 +14,7 @@ import type {
 } from "picnic-api/lib/domains/delivery/types.js";
 import { getArticleQuantity } from "./cart-state.js";
 import { withDeliveryMutation } from "./mutation-coordinator.js";
+import { destructiveAnnotations, readOnlyAnnotations } from "./annotations.js";
 
 function getDeliveryState(detail: DeliveryDetail): string {
   return JSON.stringify({
@@ -67,6 +68,7 @@ export function registerGetDeliveries(server: McpServer) {
       title: "Get Deliveries",
       description:
         "List recent deliveries sorted by date (most recent first). Active/current deliveries appear at the top.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({
         limit: z
           .number()
@@ -86,6 +88,16 @@ export function registerGetDeliveries(server: McpServer) {
             "Filter by delivery statuses. Leave empty for all statuses.",
           ),
       }),
+      outputSchema: z.object({
+        total: z.number().int(),
+        deliveries: z.array(
+          z.object({
+            deliveryId: z.string(),
+            status: z.string(),
+            totalPrice: z.number(),
+          }),
+        ),
+      }),
     },
     async ({ limit, status }) => {
       try {
@@ -95,7 +107,10 @@ export function registerGetDeliveries(server: McpServer) {
           await client.delivery.getDeliveries(status);
 
         if (deliveries.length === 0) {
-          return { content: [{ type: "text", text: "No deliveries found." }] };
+          return {
+            content: [{ type: "text", text: "No deliveries found." }],
+            structuredContent: { total: 0, deliveries: [] },
+          };
         }
 
         // Sort by date descending: CURRENT first, then by slot window_start or delivery_time
@@ -176,7 +191,20 @@ export function registerGetDeliveries(server: McpServer) {
           text += `Tip: pass a higher limit or filter by status to see more.`;
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            total: shown.length,
+            deliveries: shown.map((delivery) => ({
+              deliveryId: delivery.delivery_id,
+              status: delivery.status,
+              totalPrice: delivery.orders.reduce(
+                (sum, order) => sum + order.total_price,
+                0,
+              ),
+            })),
+          },
+        };
       } catch (err) {
         logError("get_deliveries", err);
         const message = err instanceof Error ? err.message : String(err);
@@ -198,8 +226,16 @@ export function registerGetDeliveryDetails(server: McpServer) {
       title: "Get Delivery Details",
       description:
         "Get full details of a specific delivery including all order items, prices, deposits, and payment info.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({
         deliveryId: z.string().describe("Delivery ID from get_deliveries"),
+      }),
+      outputSchema: z.object({
+        deliveryId: z.string(),
+        status: z.string(),
+        orders: z.array(
+          z.object({ id: z.string(), totalPrice: z.number(), itemCount: z.number() }),
+        ),
       }),
     },
     async ({ deliveryId }) => {
@@ -286,7 +322,26 @@ export function registerGetDeliveryDetails(server: McpServer) {
           }
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            deliveryId,
+            status: detail.status,
+            orders: detail.orders.map((order) => ({
+              id: order.id,
+              totalPrice: order.total_price,
+              itemCount: order.items.reduce(
+                (total, line) =>
+                  total +
+                  line.items.reduce(
+                    (sum, article) => sum + getArticleQuantity(article),
+                    0,
+                  ),
+                0,
+              ),
+            })),
+          },
+        };
       } catch (err) {
         logError("get_delivery_details", err);
         const message = err instanceof Error ? err.message : String(err);
@@ -311,6 +366,7 @@ export function registerCancelDelivery(server: McpServer) {
       title: "Cancel Delivery",
       description:
         "Cancel a placed order's delivery. First call returns a state-bound confirmation token; repeat with that token to execute.",
+      annotations: destructiveAnnotations,
       inputSchema: z.object({
         deliveryId: z.string().trim().min(1).max(200).describe("Delivery ID to cancel"),
         confirmationToken: z
@@ -318,6 +374,12 @@ export function registerCancelDelivery(server: McpServer) {
           .uuid()
           .optional()
           .describe("Token returned by the preview call"),
+      }),
+      outputSchema: z.object({
+        status: z.enum(["preview", "cancelled"]),
+        deliveryId: z.string(),
+        confirmationToken: z.string().optional(),
+        expiresAt: z.string().optional(),
       }),
     },
     async ({ deliveryId, confirmationToken }) => {
@@ -374,15 +436,23 @@ export function registerCancelDelivery(server: McpServer) {
             text += `Order ${order.id}: ${formatPrice(order.total_price)} (${totalItems} items)\n`;
           }
 
-          const token = createConfirmation({
+          const confirmation = createConfirmation({
             operation: "cancel_delivery",
             targetId: deliveryId,
             state: getDeliveryState(detail),
           });
-          text += `\nConfirmation token: ${token}\n`;
+          text += `\nConfirmation token: ${confirmation.token}\n`;
           text +=
             "Call cancel_delivery again with the same deliveryId and confirmationToken within 5 minutes.";
-          return { content: [{ type: "text", text }] };
+          return {
+            content: [{ type: "text", text }],
+            structuredContent: {
+              status: "preview" as const,
+              deliveryId,
+              confirmationToken: confirmation.token,
+              expiresAt: confirmation.expiresAt,
+            },
+          };
         }
 
         await withDeliveryMutation(async () => {
@@ -420,6 +490,10 @@ export function registerCancelDelivery(server: McpServer) {
               text: `Delivery ${deliveryId} has been cancelled.`,
             },
           ],
+          structuredContent: {
+            status: "cancelled" as const,
+            deliveryId,
+          },
         };
       } catch (err) {
         logError("cancel_delivery", err);
@@ -442,8 +516,16 @@ export function registerTrackDelivery(server: McpServer) {
       title: "Track Delivery",
       description:
         "Get live tracking info for a delivery: driver name, ETA, and whether the driver is en route.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({
         deliveryId: z.string().describe("Delivery ID to track"),
+      }),
+      outputSchema: z.object({
+        deliveryId: z.string(),
+        eta: z.number().nullable(),
+        driver: z.string().nullable(),
+        enRoute: z.boolean().nullable(),
+        partial: z.boolean(),
       }),
     },
     async ({ deliveryId }) => {
@@ -505,10 +587,37 @@ export function registerTrackDelivery(server: McpServer) {
         }
 
         if (position.status === "rejected" && scenario.status === "rejected") {
-          text += `\n⚠️  Could not retrieve tracking data. The delivery may not be active or the ID is invalid.`;
+          return {
+            content: [
+              {
+                type: "text",
+                text: `${text}\nCould not retrieve tracking data. The delivery may not be active or the ID is invalid.`,
+              },
+            ],
+            isError: true,
+          };
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            deliveryId,
+            eta:
+              position.status === "fulfilled" && position.value
+                ? position.value.eta
+                : null,
+            driver:
+              scenario.status === "fulfilled" && scenario.value?.driver?.name
+                ? scenario.value.driver.name
+                : null,
+            enRoute:
+              position.status === "fulfilled" && position.value
+                ? position.value.scenario_in_progress
+                : null,
+            partial:
+              position.status === "rejected" || scenario.status === "rejected",
+          },
+        };
       } catch (err) {
         logError("track_delivery", err);
         const message = err instanceof Error ? err.message : String(err);

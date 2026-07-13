@@ -9,6 +9,11 @@ import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
 import { withCartMutation } from "./mutation-coordinator.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError } from "./utility.js";
+import {
+  additiveAnnotations,
+  destructiveAnnotations,
+  readOnlyAnnotations,
+} from "./annotations.js";
 
 export function registerGetCart(server: McpServer) {
   server.registerTool(
@@ -17,7 +22,29 @@ export function registerGetCart(server: McpServer) {
       title: "Get Cart",
       description:
         "View current shopping cart contents, total price, and selected delivery slot.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({}),
+      outputSchema: z.object({
+        cartId: z.string(),
+        totalCount: z.number().int(),
+        totalPrice: z.number(),
+        items: z.array(
+          z.object({
+            productId: z.string(),
+            name: z.string(),
+            count: z.number().int(),
+            unitQuantity: z.string(),
+            linePrice: z.number(),
+          }),
+        ),
+        selectedSlot: z
+          .object({
+            slotId: z.string(),
+            windowStart: z.string(),
+            windowEnd: z.string(),
+          })
+          .nullable(),
+      }),
     },
     async () => {
       try {
@@ -39,7 +66,22 @@ export function registerGetCart(server: McpServer) {
 
         if (cart.items.length === 0) {
           text += "\nYour cart is empty.";
-          return { content: [{ type: "text", text }] };
+          return {
+            content: [{ type: "text", text }],
+            structuredContent: {
+              cartId: cart.id,
+              totalCount: cart.total_count,
+              totalPrice: cart.total_price,
+              items: [],
+              selectedSlot: selectedSlot
+                ? {
+                    slotId: selectedSlot.slot_id,
+                    windowStart: selectedSlot.window_start,
+                    windowEnd: selectedSlot.window_end,
+                  }
+                : null,
+            },
+          };
         }
 
         text += "\n";
@@ -60,7 +102,30 @@ export function registerGetCart(server: McpServer) {
           text += `\nDeposit: ${formatPrice(totalDeposit)}\n`;
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            cartId: cart.id,
+            totalCount: cart.total_count,
+            totalPrice: cart.total_price,
+            items: cart.items.flatMap((line) =>
+              line.items.map((article) => ({
+                productId: article.id,
+                name: article.name || "Unknown",
+                count: getArticleQuantity(article),
+                unitQuantity: article.unit_quantity || "",
+                linePrice: line.display_price,
+              })),
+            ),
+            selectedSlot: selectedSlot
+              ? {
+                  slotId: selectedSlot.slot_id,
+                  windowStart: selectedSlot.window_start,
+                  windowEnd: selectedSlot.window_end,
+                }
+              : null,
+          },
+        };
       } catch (err) {
         logError("get_cart", err);
         const message = err instanceof Error ? err.message : String(err);
@@ -79,6 +144,7 @@ export function registerAddToCart(server: McpServer) {
     {
       title: "Add to Cart",
       description: "Add a product to your shopping cart by ID.",
+      annotations: additiveAnnotations,
       inputSchema: z.object({
         productId: sellingUnitIdSchema.describe(
           "Product ID from search_products, e.g. 's11295810'",
@@ -91,6 +157,11 @@ export function registerAddToCart(server: McpServer) {
           .optional()
           .default(1)
           .describe("Quantity to add (default: 1)"),
+      }),
+      outputSchema: z.object({
+        productId: z.string(),
+        quantity: z.number().int(),
+        status: z.literal("added"),
       }),
     },
     async ({ productId, quantity }) => {
@@ -127,6 +198,7 @@ export function registerAddToCart(server: McpServer) {
               text: `Added ${quantity}x product ${productId} to cart.`,
             },
           ],
+          structuredContent: { productId, quantity, status: "added" as const },
         };
       } catch (err) {
         logError("add_to_cart", err);
@@ -149,6 +221,7 @@ export function registerRemoveFromCart(server: McpServer) {
       title: "Remove from Cart",
       description:
         "Remove a product from your shopping cart. First call returns a state-bound confirmation token; repeat with that token to execute.",
+      annotations: destructiveAnnotations,
       inputSchema: z.object({
         productId: sellingUnitIdSchema.describe(
           "Product ID from search_products, e.g. 's11295810'",
@@ -166,6 +239,13 @@ export function registerRemoveFromCart(server: McpServer) {
           .uuid()
           .optional()
           .describe("Token returned by the preview call"),
+      }),
+      outputSchema: z.object({
+        status: z.enum(["preview", "removed"]),
+        productId: z.string(),
+        quantity: z.number().int(),
+        confirmationToken: z.string().optional(),
+        expiresAt: z.string().optional(),
       }),
     },
     async ({ productId, quantity, confirmationToken }) => {
@@ -191,7 +271,7 @@ export function registerRemoveFromCart(server: McpServer) {
             );
           }
 
-          const token = createConfirmation({
+          const confirmation = createConfirmation({
             operation: "remove_from_cart",
             targetId: productId,
             quantity,
@@ -203,10 +283,17 @@ export function registerRemoveFromCart(server: McpServer) {
                 type: "text",
                 text:
                   `Remove ${quantity} of ${availableQuantity}x ${article.name} (${productId}) from the cart?\n` +
-                  `Confirmation token: ${token}\n` +
+                  `Confirmation token: ${confirmation.token}\n` +
                   "Call remove_from_cart again with the same productId, quantity, and confirmationToken within 5 minutes.",
               },
             ],
+            structuredContent: {
+              status: "preview" as const,
+              productId,
+              quantity,
+              confirmationToken: confirmation.token,
+              expiresAt: confirmation.expiresAt,
+            },
           };
         }
 
@@ -249,6 +336,11 @@ export function registerRemoveFromCart(server: McpServer) {
               text: `Removed ${quantity}x product ${productId} from cart.`,
             },
           ],
+          structuredContent: {
+            status: "removed" as const,
+            productId,
+            quantity,
+          },
         };
       } catch (err) {
         logError("remove_from_cart", err);
@@ -271,12 +363,20 @@ export function registerClearCart(server: McpServer) {
       title: "Clear Cart",
       description:
         "Remove all items from your shopping cart. First call returns a state-bound confirmation token; repeat with that token to execute.",
+      annotations: destructiveAnnotations,
       inputSchema: z.object({
         confirmationToken: z
           .string()
           .uuid()
           .optional()
           .describe("Token returned by the preview call"),
+      }),
+      outputSchema: z.object({
+        status: z.enum(["already_empty", "preview", "cleared"]),
+        cartId: z.string(),
+        itemCount: z.number().int(),
+        confirmationToken: z.string().optional(),
+        expiresAt: z.string().optional(),
       }),
     },
     async ({ confirmationToken }) => {
@@ -290,10 +390,17 @@ export function registerClearCart(server: McpServer) {
             throw new Error("Picnic did not return a cart state token.");
           }
           if (cart.total_count === 0) {
-            return { content: [{ type: "text", text: "Your cart is already empty." }] };
+            return {
+              content: [{ type: "text", text: "Your cart is already empty." }],
+              structuredContent: {
+                status: "already_empty" as const,
+                cartId: cart.id,
+                itemCount: 0,
+              },
+            };
           }
 
-          const token = createConfirmation({
+          const confirmation = createConfirmation({
             operation: "clear_cart",
             targetId: cart.id,
             state: cart.state_token,
@@ -304,15 +411,24 @@ export function registerClearCart(server: McpServer) {
                 type: "text",
                 text:
                   `Clear all ${cart.total_count} items from cart ${cart.id}?\n` +
-                  `Confirmation token: ${token}\n` +
+                  `Confirmation token: ${confirmation.token}\n` +
                   "Call clear_cart again with the confirmationToken within 5 minutes.",
               },
             ],
+            structuredContent: {
+              status: "preview" as const,
+              cartId: cart.id,
+              itemCount: cart.total_count,
+              confirmationToken: confirmation.token,
+              expiresAt: confirmation.expiresAt,
+            },
           };
         }
 
+        let clearedCartId = "";
         await withCartMutation(async () => {
           const current = await client.cart.getCart();
+          clearedCartId = current.id;
           consumeConfirmation(confirmationToken, {
             operation: "clear_cart",
             targetId: current.id,
@@ -332,7 +448,14 @@ export function registerClearCart(server: McpServer) {
           }
         });
 
-        return { content: [{ type: "text", text: "Cart cleared." }] };
+        return {
+          content: [{ type: "text", text: "Cart cleared." }],
+          structuredContent: {
+            status: "cleared" as const,
+            cartId: clearedCartId,
+            itemCount: 0,
+          },
+        };
       } catch (err) {
         logError("clear_cart", err);
         const message = err instanceof Error ? err.message : String(err);

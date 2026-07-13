@@ -118,7 +118,7 @@ describe("track_delivery", () => {
 
       const result = await server.callTool("track_delivery", { deliveryId: "del_123" });
 
-      expect(result.isError).toBeUndefined();
+      expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Could not retrieve tracking data");
     });
 

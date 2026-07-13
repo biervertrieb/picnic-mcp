@@ -15,7 +15,7 @@ const confirmations = new Map<string, Confirmation>();
 
 export function createConfirmation(
   confirmation: Omit<Confirmation, "expiresAt">,
-): string {
+): { token: string; expiresAt: string } {
   const now = Date.now();
   for (const [token, pending] of confirmations) {
     if (pending.expiresAt <= now) confirmations.delete(token);
@@ -26,11 +26,12 @@ export function createConfirmation(
   }
 
   const token = randomUUID();
+  const expiresAt = now + CONFIRMATION_TTL_MS;
   confirmations.set(token, {
     ...confirmation,
-    expiresAt: now + CONFIRMATION_TTL_MS,
+    expiresAt,
   });
-  return token;
+  return { token, expiresAt: new Date(expiresAt).toISOString() };
 }
 
 export function consumeConfirmation(

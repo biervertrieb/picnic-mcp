@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getPicnicClient, validateAuth } from "./client.js";
 import { formatPrice, logError } from "./utility.js";
 import { withCartMutation } from "./mutation-coordinator.js";
+import { additiveAnnotations, readOnlyAnnotations } from "./annotations.js";
 
 export function registerGetDeliverySlots(server: McpServer) {
   server.registerTool(
@@ -11,7 +12,23 @@ export function registerGetDeliverySlots(server: McpServer) {
       title: "Get Delivery Slots",
       description:
         "List available delivery time slots with availability and minimum order values.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({}),
+      outputSchema: z.object({
+        total: z.number().int(),
+        truncated: z.boolean(),
+        slots: z.array(
+          z.object({
+            slotId: z.string(),
+            windowStart: z.string(),
+            windowEnd: z.string(),
+            available: z.boolean(),
+            selected: z.boolean(),
+            reserved: z.boolean(),
+            minimumOrderValue: z.number().optional(),
+          }),
+        ),
+      }),
     },
     async () => {
       try {
@@ -24,6 +41,7 @@ export function registerGetDeliverySlots(server: McpServer) {
         if (result.delivery_slots.length === 0) {
           return {
             content: [{ type: "text", text: "No delivery slots available." }],
+            structuredContent: { total: 0, truncated: false, slots: [] },
           };
         }
 
@@ -67,7 +85,22 @@ export function registerGetDeliverySlots(server: McpServer) {
           text += `\n... and ${result.delivery_slots.length - 10} more slots.`;
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            total: result.delivery_slots.length,
+            truncated: result.delivery_slots.length > 10,
+            slots: result.delivery_slots.slice(0, 10).map((slot) => ({
+              slotId: slot.slot_id,
+              windowStart: slot.window_start,
+              windowEnd: slot.window_end,
+              available: slot.is_available,
+              selected: slot.selected,
+              reserved: slot.reserved,
+              minimumOrderValue: slot.minimum_order_value,
+            })),
+          },
+        };
       } catch (err) {
         logError("get_delivery_slots", err);
         const message = err instanceof Error ? err.message : String(err);
@@ -89,8 +122,13 @@ export function registerSetDeliverySlot(server: McpServer) {
       title: "Set Delivery Slot",
       description:
         "Select a delivery slot by its ID. Use get_delivery_slots to find available slot IDs.",
+      annotations: additiveAnnotations,
       inputSchema: z.object({
         slotId: z.string().describe("Delivery slot ID from get_delivery_slots"),
+      }),
+      outputSchema: z.object({
+        slotId: z.string(),
+        status: z.literal("selected"),
       }),
     },
     async ({ slotId }) => {
@@ -108,6 +146,7 @@ export function registerSetDeliverySlot(server: McpServer) {
           content: [
             { type: "text", text: `Delivery slot ${slotId} selected.` },
           ],
+          structuredContent: { slotId, status: "selected" as const },
         };
       } catch (err) {
         logError("set_delivery_slot", err);

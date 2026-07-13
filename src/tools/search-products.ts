@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getPicnicClient, validateAuth } from "./client.js";
 import { formatPrice, logError } from "./utility.js";
+import { readOnlyAnnotations } from "./annotations.js";
 
 export function registerSearchProducts(server: McpServer) {
   server.registerTool(
@@ -10,8 +11,21 @@ export function registerSearchProducts(server: McpServer) {
       title: "Search Products",
       description:
         "Search Picnic products by keyword. Returns product name, price, ID, and unit quantity.",
+      annotations: readOnlyAnnotations,
       inputSchema: z.object({
         query: z.string().describe("Search term, e.g. 'milk' or 'affligem'"),
+      }),
+      outputSchema: z.object({
+        query: z.string(),
+        total: z.number().int(),
+        results: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            price: z.number(),
+            unitQuantity: z.string(),
+          }),
+        ),
       }),
     },
     async ({ query }) => {
@@ -25,6 +39,7 @@ export function registerSearchProducts(server: McpServer) {
             content: [
               { type: "text", text: `No products found for "${query}".` },
             ],
+            structuredContent: { query, total: 0, results: [] },
           };
         }
 
@@ -33,6 +48,16 @@ export function registerSearchProducts(server: McpServer) {
           return `${i + 1}. ${r.name} — ${price} (${r.unit_quantity}) · ID: ${r.id}`;
         });
 
+        const structuredContent = {
+          query,
+          total: results.length,
+          results: results.map((result) => ({
+            id: result.id,
+            name: result.name,
+            price: result.display_price,
+            unitQuantity: result.unit_quantity,
+          })),
+        };
         return {
           content: [
             {
@@ -40,6 +65,7 @@ export function registerSearchProducts(server: McpServer) {
               text: `Found ${results.length} result${results.length === 1 ? "" : "s"} for "${query}":\n\n${lines.join("\n")}`,
             },
           ],
+          structuredContent,
         };
       } catch (err) {
         logError("search_products", err);

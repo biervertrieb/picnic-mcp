@@ -7,6 +7,7 @@ import {
 } from "./confirmations.js";
 import { formatPrice, logError } from "./utility.js";
 import { withCartMutation } from "./mutation-coordinator.js";
+import { destructiveAnnotations } from "./annotations.js";
 
 export function registerPlaceOrder(server: McpServer) {
   server.registerTool(
@@ -15,6 +16,7 @@ export function registerPlaceOrder(server: McpServer) {
       title: "Place Order",
       description:
         "Place the current order. First call returns a state-bound confirmation token; repeat with that token to execute.",
+      annotations: destructiveAnnotations,
       inputSchema: z.object({
         orderId: z.string().trim().min(1).max(200).describe("Order ID to confirm"),
         confirmationToken: z
@@ -22,6 +24,12 @@ export function registerPlaceOrder(server: McpServer) {
           .uuid()
           .optional()
           .describe("Token returned by the preview call"),
+      }),
+      outputSchema: z.object({
+        status: z.enum(["preview", "confirmed"]),
+        orderId: z.string(),
+        confirmationToken: z.string().optional(),
+        expiresAt: z.string().optional(),
       }),
     },
     async ({ orderId, confirmationToken }) => {
@@ -73,15 +81,23 @@ export function registerPlaceOrder(server: McpServer) {
             }
           }
 
-          const token = createConfirmation({
+          const confirmation = createConfirmation({
             operation: "place_order",
             targetId: orderId,
             state: cart.state_token,
           });
-          text += `Confirmation token: ${token}\n`;
+          text += `Confirmation token: ${confirmation.token}\n`;
           text +=
             "Call place_order again with the same orderId and confirmationToken within 5 minutes.";
-          return { content: [{ type: "text", text }] };
+          return {
+            content: [{ type: "text", text }],
+            structuredContent: {
+              status: "preview" as const,
+              orderId,
+              confirmationToken: confirmation.token,
+              expiresAt: confirmation.expiresAt,
+            },
+          };
         }
 
         const confirmation = await withCartMutation(async () => {
@@ -124,7 +140,13 @@ export function registerPlaceOrder(server: McpServer) {
           }
         }
 
-        return { content: [{ type: "text", text }] };
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            status: "confirmed" as const,
+            orderId: confirmation.order_id,
+          },
+        };
       } catch (err) {
         logError("place_order", err);
         const message = err instanceof Error ? err.message : String(err);
