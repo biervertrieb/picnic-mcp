@@ -95,7 +95,7 @@ describe("cart tools", () => {
         quantity: 1,
       });
 
-      expect(result.content[0].text).toContain("Remove 1x Water");
+      expect(result.content[0].text).toContain("Remove 1 of 1x Water");
       expect(result.content[0].text).toContain("Confirmation token:");
       expect(mockClient.cart.removeProductFromCart).not.toHaveBeenCalled();
     });
@@ -143,36 +143,63 @@ describe("cart tools", () => {
       expect(result.content[0].text).toContain("state changed");
       expect(mockClient.cart.removeProductFromCart).not.toHaveBeenCalled();
     });
+
+    it("rejects removal above the available quantity", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+
+      const result = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 2,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("only 1");
+      expect(mockClient.cart.removeProductFromCart).not.toHaveBeenCalled();
+    });
   });
 
   describe("get_cart", () => {
     it("returns empty cart message when cart is empty", async () => {
-      mockClient.cart.getCart.mockResolvedValue({ total_count: 0, items: [], total_price: 0, deposit_breakdown: [] });
+      mockClient.cart.getCart.mockResolvedValue({
+        id: "cart_1",
+        total_count: 0,
+        items: [],
+        total_price: 0,
+        deposit_breakdown: [],
+        delivery_slots: [],
+        selected_slot: null,
+      });
 
       const result = await server.callTool("get_cart", {});
 
-      expect(result.content[0].text).toBe("Your cart is empty.");
+      expect(result.content[0].text).toContain("Cart ID: cart_1");
+      expect(result.content[0].text).toContain("Your cart is empty.");
     });
 
     it("lists items with prices when cart has items", async () => {
       mockClient.cart.getCart.mockResolvedValue({
+        id: "cart_1",
         total_count: 2,
         items: [
           {
             type: "ORDER_LINE" as const,
             id: "line1",
-            items: [{ type: "ORDER_ARTICLE" as const, id: "a1", name: "Water", unit_quantity: "6 x 500 ml" }],
+            items: [{ type: "ORDER_ARTICLE" as const, id: "s1", name: "Water", unit_quantity: "6 x 500 ml", decorators: [{ type: "QUANTITY", quantity: 2 }] }],
             display_price: 250,
           },
         ],
         total_price: 250,
         deposit_breakdown: [],
+        delivery_slots: [],
+        selected_slot: null,
       });
 
       const result = await server.callTool("get_cart", {});
 
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain("Water");
+      expect(result.content[0].text).toContain("x2");
+      expect(result.content[0].text).toContain("ID: s1");
       expect(result.content[0].text).toContain("\u20AC2.50"); // EUR sign + price
     });
 

@@ -12,10 +12,7 @@ import type {
   Delivery,
   DeliveryDetail,
 } from "picnic-api/lib/domains/delivery/types.js";
-import type {
-  Order,
-  DepositBreakdown,
-} from "picnic-api/lib/domains/cart/types.js";
+import { getArticleQuantity } from "./cart-state.js";
 
 function getDeliveryState(detail: DeliveryDetail): string {
   return JSON.stringify({
@@ -104,45 +101,45 @@ export function registerGetDeliveries(server: McpServer) {
         let text = `Recent deliveries (${shown.length}${deliveries.length > limit ? `, ${deliveries.length - limit} more available` : ""}):\n\n`;
 
         for (const d of shown) {
-          // Use delivery_time if available (COMPLETED), otherwise slot window
+          // Use delivery_time if available (COMPLETED), otherwise slot window.
           const dt = d.delivery_time;
-          let start: Date, end: Date;
+          let start: Date | null = null;
+          let end: Date | null = null;
 
           if (dt?.start && dt?.end) {
             start = new Date(dt.start);
             end = new Date(dt.end);
-            // Validate dates are parseable
             if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-              text += `  [Invalid delivery date]\n`;
-              continue;
+              start = null;
+              end = null;
             }
           } else if (d.slot?.window_start && d.slot?.window_end) {
             start = new Date(d.slot.window_start);
             end = new Date(d.slot.window_end);
-            // Validate dates are parseable
             if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-              text += `  [Invalid delivery slot date]\n`;
-              continue;
+              start = null;
+              end = null;
             }
-          } else {
-            continue;
           }
 
-          const dateStr = start.toLocaleDateString("nl-NL", {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-          });
-          const timeStart = start.toLocaleTimeString("nl-NL", {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-          const timeEnd = end.toLocaleTimeString("nl-NL", {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-
-          text += `${dateStr} ${timeStart}–${timeEnd}\n`;
+          if (start && end) {
+            const dateStr = start.toLocaleDateString("nl-NL", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+            });
+            const timeStart = start.toLocaleTimeString("nl-NL", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            const timeEnd = end.toLocaleTimeString("nl-NL", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            text += `${dateStr} ${timeStart}–${timeEnd}\n`;
+          } else {
+            text += "Date unavailable\n";
+          }
           text += `  Status: ${d.status}\n`;
           const totalOrderPrice = d.orders.reduce(
             (sum, o) => sum + o.total_price,
@@ -226,9 +223,6 @@ export function registerGetDeliveryDetails(server: McpServer) {
           if (order.total_savings > 0) {
             text += `  Savings: ${formatPrice(order.total_savings)}\n`;
           }
-          // TODO: Verify actual API response shape for deposit_breakdown.
-          // SDK types say DepositBreakdown = { type: string; value: number; count: number },
-          // but runtime may differ. Test against live data.
           if (order.deposit_breakdown && order.deposit_breakdown.length > 0) {
             const depositTotal = order.deposit_breakdown.reduce(
               (sum, d) => sum + d.value * d.count,
@@ -246,14 +240,7 @@ export function registerGetDeliveryDetails(server: McpServer) {
               ? ` ${article.unit_quantity}`
               : "";
 
-            // Get quantity from decorators (QUANTITY decorator)
-            let count = 1;
-            const qtyDecorator: any = article.decorators?.find(
-              (d: any) => d.type === "QUANTITY",
-            );
-            if (qtyDecorator) {
-              count = qtyDecorator.quantity;
-            }
+            const count = getArticleQuantity(article);
             totalItemCount += count;
 
             text += `  - ${name} x${count}${qty} — ${formatPrice(line.display_price)}\n`;
@@ -365,13 +352,7 @@ export function registerCancelDelivery(server: McpServer) {
             for (const line of order.items) {
               const article = line.items[0];
               if (!article) continue;
-              let count = 1;
-              const qtyDecorator: any = article.decorators?.find(
-                (d: any) => d.type === "QUANTITY",
-              );
-              if (qtyDecorator) {
-                count = qtyDecorator.quantity;
-              }
+              const count = getArticleQuantity(article);
               totalItems += count;
             }
             text += `Order ${order.id}: ${formatPrice(order.total_price)} (${totalItems} items)\n`;

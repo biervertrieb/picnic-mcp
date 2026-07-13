@@ -42,13 +42,21 @@ describe("delivery slots", () => {
       mockClient.cart.getDeliverySlots.mockResolvedValue({
         delivery_slots: [
           {
+            slot_id: "slot_1",
             window_start: future,
+            window_end: new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString(),
             is_available: true,
+            selected: true,
+            reserved: true,
             minimum_order_value: 2500,
           },
           {
+            slot_id: "slot_2",
             window_start: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+            window_end: new Date(Date.now() + 50 * 60 * 60 * 1000).toISOString(),
             is_available: false,
+            selected: false,
+            reserved: false,
             minimum_order_value: undefined,
           },
         ],
@@ -60,6 +68,8 @@ describe("delivery slots", () => {
       expect(result.content[0].text).toContain("Available delivery slots");
       // Should contain availability status
       expect(result.content[0].text).toMatch(/Available|Unavailable/);
+      expect(result.content[0].text).toContain("ID: slot_1");
+      expect(result.content[0].text).toContain("selected, reserved");
     });
 
     it("handles invalid date formats gracefully", async () => {
@@ -67,6 +77,7 @@ describe("delivery slots", () => {
         delivery_slots: [
           {
             window_start: "not-a-date",
+            window_end: "also-not-a-date",
             is_available: true,
           },
         ],
@@ -90,7 +101,9 @@ describe("delivery slots", () => {
 
   describe("set_delivery_slot", () => {
     it("returns success message when slot is set", async () => {
-      mockClient.cart.setDeliverySlot.mockResolvedValue(undefined);
+      mockClient.cart.setDeliverySlot.mockResolvedValue({
+        selected_slot: { slot_id: "slot_123" },
+      });
 
       const result = await server.callTool("set_delivery_slot", { slotId: "slot_123" });
 

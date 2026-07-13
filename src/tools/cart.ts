@@ -5,6 +5,7 @@ import {
   consumeConfirmation,
   createConfirmation,
 } from "./confirmations.js";
+import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError } from "./utility.js";
 
@@ -23,25 +24,36 @@ export function registerGetCart(server: McpServer) {
         const client = getPicnicClient();
         const cart = await client.cart.getCart();
 
-        let text = `Cart: ${cart.total_count} item${cart.total_count === 1 ? "" : "s"}, Total: ${formatPrice(cart.total_price)}\n\n`;
+        let text = `Cart ID: ${cart.id}\n`;
+        text += `Items: ${cart.total_count}, Total: ${formatPrice(cart.total_price)}\n`;
 
-        if (cart.items.length === 0) {
-          return { content: [{ type: "text", text: "Your cart is empty." }] };
+        const selectedSlot = cart.delivery_slots.find(
+          (slot) => slot.slot_id === cart.selected_slot?.slot_id,
+        );
+        if (selectedSlot) {
+          text += `Selected slot: ${selectedSlot.slot_id} (${selectedSlot.window_start} - ${selectedSlot.window_end})\n`;
+        } else {
+          text += "Selected slot: none\n";
         }
 
-        for (const item of cart.items) {
-          const name = item.items[0]?.name || "Unknown";
-          const qty = item.items[0]?.unit_quantity || "";
-          const price = formatPrice(item.display_price);
-          text += `${name} — ${price}\n`;
+        if (cart.items.length === 0) {
+          text += "\nYour cart is empty.";
+          return { content: [{ type: "text", text }] };
+        }
+
+        text += "\n";
+        for (const line of cart.items) {
+          for (const article of line.items) {
+            const count = getArticleQuantity(article);
+            text += `${article.name || "Unknown"} x${count}`;
+            if (article.unit_quantity) text += ` (${article.unit_quantity})`;
+            text += ` — ${formatPrice(line.display_price)} · ID: ${article.id}\n`;
+          }
         }
 
         if (cart.deposit_breakdown.length > 0) {
-          // TODO: Verify actual API response shape for deposit_breakdown.
-          // SDK types say DepositBreakdown = { type: string; value: number },
-          // but runtime may include a `count` field. Test against live data.
           const totalDeposit = cart.deposit_breakdown.reduce<number>(
-            (sum, d) => sum + (d as any).value * ((d as any).count ?? 1),
+            (sum, deposit) => sum + deposit.value * deposit.count,
             0,
           );
           text += `\nDeposit: ${formatPrice(totalDeposit)}\n`;
@@ -151,6 +163,12 @@ export function registerRemoveFromCart(server: McpServer) {
           if (!article) {
             throw new Error(`Product ${productId} is not in the cart.`);
           }
+          const availableQuantity = getCartProductQuantity(cart, productId);
+          if (quantity > availableQuantity) {
+            throw new Error(
+              `Cannot remove ${quantity}; only ${availableQuantity} of ${productId} are in the cart.`,
+            );
+          }
 
           const token = createConfirmation({
             operation: "remove_from_cart",
@@ -163,7 +181,7 @@ export function registerRemoveFromCart(server: McpServer) {
               {
                 type: "text",
                 text:
-                  `Remove ${quantity}x ${article.name} (${productId}) from the cart?\n` +
+                  `Remove ${quantity} of ${availableQuantity}x ${article.name} (${productId}) from the cart?\n` +
                   `Confirmation token: ${token}\n` +
                   "Call remove_from_cart again with the same productId, quantity, and confirmationToken within 5 minutes.",
               },

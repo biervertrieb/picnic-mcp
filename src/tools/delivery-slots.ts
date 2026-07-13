@@ -27,17 +27,22 @@ export function registerGetDeliverySlots(server: McpServer) {
         }
 
         for (const slot of result.delivery_slots.slice(0, 10)) {
-          const date = new Date(slot.window_start);
-          if (isNaN(date.getTime())) {
+          const start = new Date(slot.window_start);
+          const end = new Date(slot.window_end);
+          if (isNaN(start.getTime()) || isNaN(end.getTime())) {
             text += `[Invalid slot date]\n`;
             continue;
           }
-          const day = date.toLocaleDateString("nl-NL", {
+          const day = start.toLocaleDateString("nl-NL", {
             weekday: "short",
             day: "numeric",
             month: "short",
           });
-          const time = date.toLocaleTimeString("nl-NL", {
+          const startTime = start.toLocaleTimeString("nl-NL", {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const endTime = end.toLocaleTimeString("nl-NL", {
             hour: "2-digit",
             minute: "2-digit",
           });
@@ -48,7 +53,13 @@ export function registerGetDeliverySlots(server: McpServer) {
               ? ` (min. order: ${formatPrice(slot.minimum_order_value)})`
               : "";
 
-          text += `${day} ${time} — ${status}${minOrder}\n`;
+          const flags = [
+            slot.selected ? "selected" : "",
+            slot.reserved ? "reserved" : "",
+            slot.unavailability_reason || "",
+          ].filter(Boolean);
+          text += `${day} ${startTime}-${endTime} — ${status}${minOrder}\n`;
+          text += `  ID: ${slot.slot_id}${flags.length ? ` (${flags.join(", ")})` : ""}\n`;
         }
 
         if (result.delivery_slots.length > 10) {
@@ -85,7 +96,10 @@ export function registerSetDeliverySlot(server: McpServer) {
       try {
         await validateAuth();
         const client = getPicnicClient();
-        await client.cart.setDeliverySlot(slotId);
+        const cart = await client.cart.setDeliverySlot(slotId);
+        if (cart.selected_slot?.slot_id !== slotId) {
+          throw new Error("Picnic did not select the requested delivery slot.");
+        }
 
         return {
           content: [

@@ -64,6 +64,8 @@ describe("deliveries", () => {
       expect(result.isError).toBeUndefined();
       // CURRENT should appear first
       const text = result.content[0].text;
+      expect(text.indexOf("del_2")).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf("del_1")).toBeGreaterThanOrEqual(0);
       expect(text.indexOf("del_2")).toBeLessThan(text.indexOf("del_1"));
     });
 

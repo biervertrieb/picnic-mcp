@@ -4,6 +4,10 @@ import { getPicnicClient, validateAuth } from "./client.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError } from "./utility.js";
 
+function cleanProductText(value: string): string {
+  return value.replace(/#\([^)]+\)/g, "").trim().slice(0, 4000);
+}
+
 export function registerGetProductDetails(server: McpServer) {
   server.registerTool(
     "get_product_details",
@@ -26,7 +30,7 @@ export function registerGetProductDetails(server: McpServer) {
         const price = formatPrice(details.displayPrice);
         const unitPrice = details.unitPrice ? ` (${details.unitPrice})` : "";
 
-        let text = `${details.name}\n`;
+        let text = `${details.name}\nID: ${productId}\n`;
         text += `${price}${unitPrice}\n`;
         if (details.brand) text += `Brand: ${details.brand}\n`;
         text += `Quantity: ${details.unitQuantity}\n`;
@@ -34,7 +38,7 @@ export function registerGetProductDetails(server: McpServer) {
           text += `Allergens: ${details.allergens.join(", ")}\n`;
 
         if (details.description) {
-          text += `\nDescription:\n${details.description.trim()}\n`;
+          text += `\nDescription:\n${cleanProductText(details.description)}\n`;
         }
 
         if (details.highlights.length > 0) {
@@ -44,7 +48,7 @@ export function registerGetProductDetails(server: McpServer) {
         if (details.bundles.length > 0) {
           text += `\nBundles:\n`;
           for (const b of details.bundles) {
-            text += `  - ${b.quantity}x at ${formatPrice(b.pricePerUnit)} per unit\n`;
+            text += `  - ${b.quantity}x at ${formatPrice(b.pricePerUnit)} per unit · ID: ${b.id}\n`;
           }
         }
 
@@ -55,13 +59,22 @@ export function registerGetProductDetails(server: McpServer) {
           }
         }
 
-        const infoSections = details.infoSections.filter((s) =>
-          s.content.trim(),
-        );
+        const cleanedDescription = details.description
+          ? cleanProductText(details.description)
+          : "";
+        const infoSections = details.infoSections
+          .map((section) => ({
+            ...section,
+            content: cleanProductText(section.content),
+          }))
+          .filter(
+            (section) =>
+              section.content && !cleanedDescription.includes(section.content),
+          );
         if (infoSections.length > 0) {
           text += `\nDetails:\n`;
           for (const section of infoSections) {
-            text += `\n${section.title}:\n${section.content.trim()}\n`;
+            text += `\n${section.title}:\n${section.content}\n`;
           }
         }
 
