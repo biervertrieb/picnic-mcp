@@ -6,6 +6,7 @@ import {
   createConfirmation,
 } from "./confirmations.js";
 import { getArticleQuantity, getCartProductQuantity } from "./cart-state.js";
+import { withCartMutation } from "./mutation-coordinator.js";
 import { sellingUnitIdSchema } from "./schemas.js";
 import { formatPrice, logError } from "./utility.js";
 
@@ -96,7 +97,28 @@ export function registerAddToCart(server: McpServer) {
       try {
         await validateAuth();
         const client = getPicnicClient();
-        await client.cart.addProductToCart(productId, quantity);
+        const applied = await withCartMutation(async () => {
+          const before = await client.cart.getCart();
+          const beforeQuantity = getCartProductQuantity(before, productId);
+          let after;
+          try {
+            after = await client.cart.addProductToCart(productId, quantity);
+          } catch (error) {
+            after = await client.cart.getCart();
+            if (
+              getCartProductQuantity(after, productId) - beforeQuantity !==
+              quantity
+            ) {
+              throw error;
+            }
+          }
+          return getCartProductQuantity(after, productId) - beforeQuantity;
+        });
+        if (applied !== quantity) {
+          throw new Error(
+            `Picnic applied ${applied} instead of the requested ${quantity}.`,
+          );
+        }
 
         return {
           content: [
@@ -151,12 +173,11 @@ export function registerRemoveFromCart(server: McpServer) {
         await validateAuth();
         const client = getPicnicClient();
 
-        const cart = await client.cart.getCart();
-        if (!cart.state_token) {
-          throw new Error("Picnic did not return a cart state token.");
-        }
-
         if (!confirmationToken) {
+          const cart = await client.cart.getCart();
+          if (!cart.state_token) {
+            throw new Error("Picnic did not return a cart state token.");
+          }
           const article = cart.items
             .flatMap((line) => line.items)
             .find((item) => item.id === productId);
@@ -189,13 +210,37 @@ export function registerRemoveFromCart(server: McpServer) {
           };
         }
 
-        consumeConfirmation(confirmationToken, {
-          operation: "remove_from_cart",
-          targetId: productId,
-          quantity,
-          state: cart.state_token,
+        await withCartMutation(async () => {
+          const current = await client.cart.getCart();
+          consumeConfirmation(confirmationToken, {
+            operation: "remove_from_cart",
+            targetId: productId,
+            quantity,
+            state: current.state_token,
+          });
+          const beforeQuantity = getCartProductQuantity(current, productId);
+          let after;
+          try {
+            after = await client.cart.removeProductFromCart(
+              productId,
+              quantity,
+            );
+          } catch (error) {
+            after = await client.cart.getCart();
+            if (
+              beforeQuantity - getCartProductQuantity(after, productId) !==
+              quantity
+            ) {
+              throw error;
+            }
+          }
+          const removed = beforeQuantity - getCartProductQuantity(after, productId);
+          if (removed !== quantity) {
+            throw new Error(
+              `Picnic removed ${removed} instead of the requested ${quantity}.`,
+            );
+          }
         });
-        await client.cart.removeProductFromCart(productId, quantity);
 
         return {
           content: [
@@ -239,12 +284,11 @@ export function registerClearCart(server: McpServer) {
         await validateAuth();
         const client = getPicnicClient();
 
-        const cart = await client.cart.getCart();
-        if (!cart.state_token) {
-          throw new Error("Picnic did not return a cart state token.");
-        }
-
         if (!confirmationToken) {
+          const cart = await client.cart.getCart();
+          if (!cart.state_token) {
+            throw new Error("Picnic did not return a cart state token.");
+          }
           if (cart.total_count === 0) {
             return { content: [{ type: "text", text: "Your cart is already empty." }] };
           }
@@ -267,12 +311,26 @@ export function registerClearCart(server: McpServer) {
           };
         }
 
-        consumeConfirmation(confirmationToken, {
-          operation: "clear_cart",
-          targetId: cart.id,
-          state: cart.state_token,
+        await withCartMutation(async () => {
+          const current = await client.cart.getCart();
+          consumeConfirmation(confirmationToken, {
+            operation: "clear_cart",
+            targetId: current.id,
+            state: current.state_token,
+          });
+          let cleared;
+          try {
+            cleared = await client.cart.clearCart();
+          } catch (error) {
+            cleared = await client.cart.getCart();
+            if (cleared.total_count !== 0 || cleared.items.length !== 0) {
+              throw error;
+            }
+          }
+          if (cleared.total_count !== 0 || cleared.items.length !== 0) {
+            throw new Error("Picnic did not return an empty cart after clearing.");
+          }
         });
-        await client.cart.clearCart();
 
         return { content: [{ type: "text", text: "Cart cleared." }] };
       } catch (err) {

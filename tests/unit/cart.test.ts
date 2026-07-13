@@ -24,6 +24,19 @@ describe("cart tools", () => {
         clearCart: vi.fn(),
       },
     };
+    mockClient.cart.getCart.mockResolvedValue({
+      items: [],
+      analytics_context_data: { items_list: [] },
+    });
+    mockClient.cart.addProductToCart.mockImplementation(
+      (productId: string, quantity: number) =>
+        Promise.resolve({
+          items: [],
+          analytics_context_data: {
+            items_list: [{ product_id: productId, quantity }],
+          },
+        }),
+    );
     (getPicnicClient as any).mockReturnValue(mockClient);
 
     // Register all cart tools
@@ -35,24 +48,18 @@ describe("cart tools", () => {
 
   describe("add_to_cart", () => {
     it("passes the selling unit ID unchanged to the SDK", async () => {
-      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
-
       await server.callTool("add_to_cart", { productId: "s11295810", quantity: 2 });
 
       expect(mockClient.cart.addProductToCart).toHaveBeenCalledWith("s11295810", 2);
     });
 
     it("passes through whatever quantity is provided", async () => {
-      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
-
       await server.callTool("add_to_cart", { productId: "s11295810", quantity: 5 });
 
       expect(mockClient.cart.addProductToCart).toHaveBeenCalledWith("s11295810", 5);
     });
 
     it("returns success message with original product ID (including prefix)", async () => {
-      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
-
       const result = await server.callTool("add_to_cart", { productId: "s11295810", quantity: 3 });
 
       expect(result.isError).toBeUndefined();
@@ -88,7 +95,10 @@ describe("cart tools", () => {
 
     it("previews removal without changing the cart", async () => {
       mockClient.cart.getCart.mockResolvedValue(cart);
-      mockClient.cart.removeProductFromCart.mockResolvedValue(undefined);
+      mockClient.cart.removeProductFromCart.mockResolvedValue({
+        items: [],
+        analytics_context_data: { items_list: [] },
+      });
 
       const result = await server.callTool("remove_from_cart", {
         productId: "s11295810",
@@ -102,7 +112,10 @@ describe("cart tools", () => {
 
     it("removes the product when the token and cart state match", async () => {
       mockClient.cart.getCart.mockResolvedValue(cart);
-      mockClient.cart.removeProductFromCart.mockResolvedValue(undefined);
+      mockClient.cart.removeProductFromCart.mockResolvedValue({
+        items: [],
+        analytics_context_data: { items_list: [] },
+      });
 
       const preview = await server.callTool("remove_from_cart", {
         productId: "s11295810",
@@ -228,7 +241,7 @@ describe("cart tools", () => {
 
     it("previews clearing without changing the cart", async () => {
       mockClient.cart.getCart.mockResolvedValue(cart);
-      mockClient.cart.clearCart.mockResolvedValue(undefined);
+      mockClient.cart.clearCart.mockResolvedValue({ total_count: 0, items: [] });
 
       const result = await server.callTool("clear_cart", {});
 
@@ -240,7 +253,7 @@ describe("cart tools", () => {
 
     it("clears the cart when the token and cart state match", async () => {
       mockClient.cart.getCart.mockResolvedValue(cart);
-      mockClient.cart.clearCart.mockResolvedValue(undefined);
+      mockClient.cart.clearCart.mockResolvedValue({ total_count: 0, items: [] });
 
       const preview = await server.callTool("clear_cart", {});
       const confirmationToken = getConfirmationToken(preview.content[0].text);

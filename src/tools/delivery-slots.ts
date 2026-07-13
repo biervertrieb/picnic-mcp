@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getPicnicClient, validateAuth } from "./client.js";
 import { formatPrice, logError } from "./utility.js";
+import { withCartMutation } from "./mutation-coordinator.js";
 
 export function registerGetDeliverySlots(server: McpServer) {
   server.registerTool(
@@ -96,7 +97,9 @@ export function registerSetDeliverySlot(server: McpServer) {
       try {
         await validateAuth();
         const client = getPicnicClient();
-        const cart = await client.cart.setDeliverySlot(slotId);
+        const cart = await withCartMutation(() =>
+          client.cart.setDeliverySlot(slotId),
+        );
         if (cart.selected_slot?.slot_id !== slotId) {
           throw new Error("Picnic did not select the requested delivery slot.");
         }

@@ -26,7 +26,13 @@ function createCart(stateToken = "cart-state-1") {
     checkout_total_price: 2500,
     selected_slot: { slot_id: "slot_1" },
     delivery_slots: [
-      { slot_id: "slot_1", window_start: start, window_end: end },
+      {
+        slot_id: "slot_1",
+        window_start: start,
+        window_end: end,
+        is_available: true,
+        reserved: false,
+      },
     ],
   };
 }
@@ -41,6 +47,11 @@ describe("place_order", () => {
       cart: {
         confirmOrder: vi.fn(),
         getCart: vi.fn(),
+        getMinimumOrderValue: vi.fn().mockResolvedValue({
+          slot_id: "slot_1",
+          minimum_order_value: 2000,
+        }),
+        getOrderStatus: vi.fn(),
       },
     };
     (getPicnicClient as any).mockReturnValue(mockClient);
@@ -138,5 +149,57 @@ describe("place_order", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("does not match the current cart");
     expect(mockClient.cart.confirmOrder).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty cart before issuing a token", async () => {
+    mockClient.cart.getCart.mockResolvedValue({
+      ...createCart(),
+      total_count: 0,
+    });
+
+    const result = await server.callTool("place_order", {
+      orderId: "o_abc123",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("empty cart");
+    expect(result.content[0].text).not.toContain("Confirmation token:");
+  });
+
+  it("rejects a cart below the selected slot minimum", async () => {
+    mockClient.cart.getCart.mockResolvedValue(createCart());
+    mockClient.cart.getMinimumOrderValue.mockResolvedValue({
+      slot_id: "slot_1",
+      minimum_order_value: 3000,
+    });
+
+    const result = await server.callTool("place_order", {
+      orderId: "o_abc123",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("below the minimum");
+  });
+
+  it("reconciles an ambiguous checkout response using order status", async () => {
+    mockClient.cart.getCart.mockResolvedValue(createCart());
+    mockClient.cart.confirmOrder.mockRejectedValue(new Error("timeout"));
+    mockClient.cart.getOrderStatus.mockResolvedValue({
+      checkout_status: "FINISHED",
+    });
+
+    const preview = await server.callTool("place_order", {
+      orderId: "o_abc123",
+    });
+    const confirmationToken = getConfirmationToken(preview.content[0].text);
+    const result = await server.callTool("place_order", {
+      orderId: "o_abc123",
+      confirmationToken,
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain("Order confirmed!");
+    expect(mockClient.cart.confirmOrder).toHaveBeenCalledOnce();
+    expect(mockClient.cart.getOrderStatus).toHaveBeenCalledWith("o_abc123");
   });
 });

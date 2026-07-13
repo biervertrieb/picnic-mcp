@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
+const MAX_CONFIRMATIONS = 1000;
 
 type Confirmation = {
   operation: string;
@@ -19,6 +20,10 @@ export function createConfirmation(
   for (const [token, pending] of confirmations) {
     if (pending.expiresAt <= now) confirmations.delete(token);
   }
+  if (confirmations.size >= MAX_CONFIRMATIONS) {
+    const oldestToken = confirmations.keys().next().value;
+    if (oldestToken) confirmations.delete(oldestToken);
+  }
 
   const token = randomUUID();
   confirmations.set(token, {
@@ -33,9 +38,9 @@ export function consumeConfirmation(
   expected: Omit<Confirmation, "expiresAt">,
 ): void {
   const pending = confirmations.get(token);
-  confirmations.delete(token);
 
   if (!pending || pending.expiresAt <= Date.now()) {
+    confirmations.delete(token);
     throw new Error(
       "Confirmation token is invalid or expired. Request a new preview.",
     );
@@ -52,8 +57,11 @@ export function consumeConfirmation(
   }
 
   if (pending.state !== expected.state) {
+    confirmations.delete(token);
     throw new Error(
       "The underlying state changed after the preview. Review the action again.",
     );
   }
+
+  confirmations.delete(token);
 }

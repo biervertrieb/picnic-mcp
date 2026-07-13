@@ -13,6 +13,7 @@ import type {
   DeliveryDetail,
 } from "picnic-api/lib/domains/delivery/types.js";
 import { getArticleQuantity } from "./cart-state.js";
+import { withDeliveryMutation } from "./mutation-coordinator.js";
 
 function getDeliveryState(detail: DeliveryDetail): string {
   return JSON.stringify({
@@ -35,6 +36,28 @@ function getDeliveryState(detail: DeliveryDetail): string {
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
+}
+
+function assertCancellationEligible(detail: DeliveryDetail): void {
+  if (detail.status !== "CURRENT") {
+    throw new Error(`Delivery cannot be cancelled with status ${detail.status}.`);
+  }
+  const activeOrders = detail.orders.filter(
+    (order) => order.status !== "CANCELLED" && !order.cancellation_time,
+  );
+  if (activeOrders.length === 0) {
+    throw new Error("Delivery has no active orders to cancel.");
+  }
+  const blocked = activeOrders.filter((order) => !order.cancellable);
+  if (blocked.length > 0) {
+    throw new Error(
+      `Orders are not cancellable: ${blocked.map((order) => order.id).join(", ")}.`,
+    );
+  }
+  const cutoff = new Date(detail.slot?.cut_off_time);
+  if (isNaN(cutoff.getTime()) || cutoff <= new Date()) {
+    throw new Error("The cancellation deadline is unavailable or has passed.");
+  }
 }
 
 export function registerGetDeliveries(server: McpServer) {
@@ -185,7 +208,6 @@ export function registerGetDeliveryDetails(server: McpServer) {
         const client = getPicnicClient();
         const detail: DeliveryDetail =
           await client.delivery.getDelivery(deliveryId);
-
         let text = `Delivery ${deliveryId}\n`;
         text += `Status: ${detail.status}\n`;
 
@@ -302,17 +324,11 @@ export function registerCancelDelivery(server: McpServer) {
       try {
         await validateAuth();
         const client = getPicnicClient();
-        const detail: DeliveryDetail =
-          await client.delivery.getDelivery(deliveryId);
 
         if (!confirmationToken) {
-
-          // Check if cancellation is possible using the SDK's slot type which has cut_off_time
-          const cutoffTime = detail.slot?.cut_off_time
-            ? new Date(detail.slot.cut_off_time)
-            : null;
-          const now = new Date();
-          const pastCutoff = cutoffTime && !isNaN(cutoffTime.getTime()) && now > cutoffTime;
+          const detail: DeliveryDetail =
+            await client.delivery.getDelivery(deliveryId);
+          assertCancellationEligible(detail);
 
           let text = `Cancel delivery ${deliveryId}?\n`;
           text += `Status: ${detail.status}\n`;
@@ -358,10 +374,6 @@ export function registerCancelDelivery(server: McpServer) {
             text += `Order ${order.id}: ${formatPrice(order.total_price)} (${totalItems} items)\n`;
           }
 
-          if (pastCutoff) {
-            text += `\nWARNING: Past the cancellation deadline. This delivery may already be out for delivery.\n`;
-          }
-
           const token = createConfirmation({
             operation: "cancel_delivery",
             targetId: deliveryId,
@@ -373,12 +385,33 @@ export function registerCancelDelivery(server: McpServer) {
           return { content: [{ type: "text", text }] };
         }
 
-        consumeConfirmation(confirmationToken, {
-          operation: "cancel_delivery",
-          targetId: deliveryId,
-          state: getDeliveryState(detail),
+        await withDeliveryMutation(async () => {
+          const current = await client.delivery.getDelivery(deliveryId);
+          assertCancellationEligible(current);
+          consumeConfirmation(confirmationToken, {
+            operation: "cancel_delivery",
+            targetId: deliveryId,
+            state: getDeliveryState(current),
+          });
+          try {
+            await client.delivery.cancelDelivery(deliveryId);
+          } catch (error) {
+            try {
+              const reconciled = await client.delivery.getDelivery(deliveryId);
+              const cancelled =
+                reconciled.status === "CANCELLED" ||
+                reconciled.orders.every(
+                  (order) =>
+                    order.status === "CANCELLED" ||
+                    Boolean(order.cancellation_time),
+                );
+              if (cancelled) return;
+            } catch {
+              // Preserve the original cancellation failure when reconciliation fails.
+            }
+            throw error;
+          }
         });
-        await client.delivery.cancelDelivery(deliveryId);
 
         return {
           content: [

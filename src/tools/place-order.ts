@@ -6,6 +6,7 @@ import {
   createConfirmation,
 } from "./confirmations.js";
 import { formatPrice, logError } from "./utility.js";
+import { withCartMutation } from "./mutation-coordinator.js";
 
 export function registerPlaceOrder(server: McpServer) {
   server.registerTool(
@@ -28,20 +29,38 @@ export function registerPlaceOrder(server: McpServer) {
         await validateAuth();
         const client = getPicnicClient();
 
-        const cart = await client.cart.getCart();
-        if (cart.id !== orderId) {
-          throw new Error(
-            `Order ID ${orderId} does not match the current cart ${cart.id}.`,
-          );
-        }
-        if (!cart.state_token) {
-          throw new Error("Picnic did not return a cart state token.");
-        }
-
         if (!confirmationToken) {
+          const cart = await client.cart.getCart();
+          if (cart.id !== orderId) {
+            throw new Error(
+              `Order ID ${orderId} does not match the current cart ${cart.id}.`,
+            );
+          }
+          if (!cart.state_token) {
+            throw new Error("Picnic did not return a cart state token.");
+          }
           const selectedSlot = cart.delivery_slots.find(
             (slot) => slot.slot_id === cart.selected_slot?.slot_id,
           );
+          if (cart.total_count === 0) {
+            throw new Error("Cannot place an empty cart.");
+          }
+          if (!selectedSlot) {
+            throw new Error("Select a delivery slot before placing the order.");
+          }
+          if (!selectedSlot.is_available && !selectedSlot.reserved) {
+            throw new Error("The selected delivery slot is not available.");
+          }
+          const minimum = await client.cart.getMinimumOrderValue();
+          if (minimum.slot_id !== selectedSlot.slot_id) {
+            throw new Error("The minimum order value belongs to another slot.");
+          }
+          const total = cart.checkout_total_price || cart.total_price;
+          if (total < minimum.minimum_order_value) {
+            throw new Error(
+              `Cart total is ${formatPrice(minimum.minimum_order_value - total)} below the minimum order value.`,
+            );
+          }
           let text = `Place order ${orderId}?\n`;
           text += `Items: ${cart.total_count}\n`;
           text += `Total: ${formatPrice(cart.checkout_total_price || cart.total_price)}\n`;
@@ -65,12 +84,32 @@ export function registerPlaceOrder(server: McpServer) {
           return { content: [{ type: "text", text }] };
         }
 
-        consumeConfirmation(confirmationToken, {
-          operation: "place_order",
-          targetId: orderId,
-          state: cart.state_token,
+        const confirmation = await withCartMutation(async () => {
+          const current = await client.cart.getCart();
+          if (current.id !== orderId) {
+            throw new Error(
+              `Order ID ${orderId} does not match the current cart ${current.id}.`,
+            );
+          }
+          consumeConfirmation(confirmationToken, {
+            operation: "place_order",
+            targetId: orderId,
+            state: current.state_token,
+          });
+          try {
+            return await client.cart.confirmOrder(orderId);
+          } catch (error) {
+            try {
+              const status = await client.cart.getOrderStatus(orderId);
+              if (status.checkout_status === "FINISHED") {
+                return { order_id: orderId, delivery_slot: undefined };
+              }
+            } catch {
+              // Preserve the original checkout failure when reconciliation fails.
+            }
+            throw error;
+          }
         });
-        const confirmation = await client.cart.confirmOrder(orderId);
 
         let text = `Order confirmed!\n`;
         text += `Order ID: ${confirmation.order_id}\n`;

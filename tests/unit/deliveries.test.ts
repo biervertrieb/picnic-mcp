@@ -224,7 +224,7 @@ describe("deliveries", () => {
       expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
     });
 
-    it("shows warning when past cancellation deadline", async () => {
+    it("rejects cancellation after the deadline", async () => {
       mockClient.delivery.getDelivery.mockResolvedValue({
         ...delivery,
         slot: {
@@ -235,8 +235,24 @@ describe("deliveries", () => {
 
       const result = await server.callTool("cancel_delivery", { deliveryId: "del_2" });
 
-      expect(result.isError).toBeUndefined();
-      expect(result.content[0].text).toContain("WARNING: Past the cancellation deadline");
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("deadline");
+      expect(result.content[0].text).not.toContain("Confirmation token:");
+    });
+
+    it("rejects a non-cancellable order", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        ...delivery,
+        orders: [{ ...delivery.orders[0], cancellable: false }],
+      });
+
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("not cancellable");
+      expect(result.content[0].text).not.toContain("Confirmation token:");
     });
 
     it("executes cancellation when token and delivery state match", async () => {
@@ -257,7 +273,7 @@ describe("deliveries", () => {
       expect(mockClient.delivery.cancelDelivery).toHaveBeenCalledWith("del_1");
     });
 
-    it("rejects cancellation when delivery state changed after preview", async () => {
+    it("rejects cancellation when delivery becomes completed after preview", async () => {
       mockClient.delivery.getDelivery
         .mockResolvedValueOnce(delivery)
         .mockResolvedValueOnce({ ...delivery, status: "COMPLETED" });
@@ -272,7 +288,7 @@ describe("deliveries", () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toContain("state changed");
+      expect(result.content[0].text).toContain("status COMPLETED");
       expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
     });
 
@@ -291,6 +307,37 @@ describe("deliveries", () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to cancel delivery");
+    });
+
+    it("reconciles an ambiguous cancellation response", async () => {
+      mockClient.delivery.getDelivery
+        .mockResolvedValueOnce(delivery)
+        .mockResolvedValueOnce(delivery)
+        .mockResolvedValueOnce({
+          ...delivery,
+          status: "CANCELLED",
+          orders: [
+            {
+              ...delivery.orders[0],
+              status: "CANCELLED",
+              cancellation_time: new Date().toISOString(),
+            },
+          ],
+        });
+      mockClient.delivery.cancelDelivery.mockRejectedValue(new Error("timeout"));
+
+      const preview = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+        confirmationToken,
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("has been cancelled");
+      expect(mockClient.delivery.cancelDelivery).toHaveBeenCalledOnce();
     });
   });
 });
