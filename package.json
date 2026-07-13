@@ -3,15 +3,34 @@
   "version": "1.0.0",
   "description": "MCP server for the Picnic online supermarket API",
   "main": "dist/index.js",
+  "bin": {
+    "picnic-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "build": "tsc",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
+    "prestart": "npm run build",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "get-auth-key": "tsx scripts/get-auth-key.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration": "vitest run --config vitest.integration.ts"
+    "test:integration": "vitest run --config vitest.integration.ts",
+    "test:all": "npm test && npm run test:integration",
+    "coverage": "vitest run --coverage",
+    "prepack": "npm run build"
   },
   "keywords": [
     "mcp",
@@ -20,6 +39,10 @@
   ],
   "author": "biervertrieb",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/biervertrieb/picnic-mcp.git"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "dotenv": "^17.4.2",
@@ -28,6 +51,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
+    "@vitest/coverage-v8": "^4.1.10",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10"
