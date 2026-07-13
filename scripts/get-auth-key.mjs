@@ -1,26 +1,57 @@
 import PicnicClient from "picnic-api";
-import readline from "readline";
-import dotenv from "dotenv";
+import { promises as fs } from "node:fs";
+import { Writable } from "node:stream";
+import readline from "node:readline/promises";
 
-// Load .env file explicitly
-const result = dotenv.config();
-if (result.error) {
-  console.error("Failed to load .env file:", result.error.message);
+class MutedOutput extends Writable {
+  muted = false;
+
+  _write(chunk, encoding, callback) {
+    if (!this.muted) {
+      process.stdout.write(chunk, encoding);
+    }
+    callback();
+  }
+}
+
+const output = new MutedOutput();
+const rl = readline.createInterface({
+  input: process.stdin,
+  output,
+  terminal: true,
+});
+
+async function promptRequired(question, { hidden = false } = {}) {
+  while (true) {
+    const answerPromise = rl.question(question);
+    output.muted = hidden;
+    const answer = await answerPromise;
+    output.muted = false;
+    if (hidden) process.stdout.write("\n");
+
+    if (answer.length > 0) return answer;
+    console.log("A value is required.");
+  }
+}
+
+async function promptCountryCode() {
+  while (true) {
+    const answer = (await rl.question("Country code [NL/DE/FR] (NL): "))
+      .trim()
+      .toUpperCase();
+    const countryCode = answer || "NL";
+    if (["NL", "DE", "FR"].includes(countryCode)) return countryCode;
+    console.log("Please enter NL, DE, or FR.");
+  }
 }
 
 async function getAuthKey() {
-  const email = process.env.PICNIC_EMAIL;
-  const password = process.env.PICNIC_PASSWORD;
-
-  if (!email || !password) {
-    throw new Error(
-      "Missing PICNIC_EMAIL or PICNIC_PASSWORD in .env file.\n" +
-        "Edit .env and add your credentials.",
-    );
-  }
+  const email = (await promptRequired("Picnic email: ")).trim();
+  const password = await promptRequired("Picnic password: ", { hidden: true });
+  const countryCode = await promptCountryCode();
 
   const client = new PicnicClient({
-    countryCode: process.env.PICNIC_COUNTRY_CODE || "NL",
+    countryCode,
   });
 
   console.log("Logging in...");
@@ -37,22 +68,13 @@ async function getAuthKey() {
     console.log("2FA required. Sending code to your phone...");
     await client.auth.generate2FACode("SMS");
 
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-    });
-    console.log("\nEnter the 2FA code:");
-    const code = await new Promise((resolve) => {
-      rl.question("> ", (answer) => resolve(answer.trim()));
-    });
-    rl.close();
+    const code = (await promptRequired("2FA code: ")).trim();
 
     console.log("Verifying code...");
     const verifyResult = await client.auth.verify2FACode(code);
 
     if (verifyResult && verifyResult.authKey) {
-      console.log("\nAuth key:", verifyResult.authKey);
-      return;
+      return { authKey: verifyResult.authKey, countryCode };
     }
   }
 
@@ -60,13 +82,29 @@ async function getAuthKey() {
   const authKey = client.http?.authKey;
 
   if (authKey) {
-    console.log("\nAuth key:", authKey);
-  } else {
-    throw new Error("No auth key received. Check your credentials.");
+    return { authKey, countryCode };
   }
+
+  throw new Error("No auth key received. Check your credentials.");
 }
 
-getAuthKey().catch((err) => {
-  console.error("\nError:", err.message);
-  process.exit(1);
-});
+try {
+  const { authKey, countryCode } = await getAuthKey();
+  const env = [
+    `PICNIC_AUTH_KEY=${authKey}`,
+    `PICNIC_COUNTRY_CODE=${countryCode}`,
+    "PICNIC_API_VERSION=15",
+    "",
+  ].join("\n");
+
+  await fs.writeFile(".env", env, { mode: 0o600 });
+  await fs.chmod(".env", 0o600);
+
+  console.log("\nAuth key:", authKey);
+  console.log("\nCreated .env with permissions 0600.");
+} catch (err) {
+  console.error("\nError:", err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+} finally {
+  rl.close();
+}

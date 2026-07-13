@@ -7,22 +7,15 @@ MCP server for the [Picnic](https://picnic.app) online supermarket API.
 ### 1. Get your auth key
 
 ```bash
+npm install
 npm run get-auth-key
 ```
 
-Enter your email and password when prompted. If you have 2FA enabled, enter the code sent to your phone.
+Enter your Picnic email, password, and country code when prompted. Your password is not displayed or stored. If you have 2FA enabled, enter the code sent to your phone.
 
-Copy the auth key output.
+The script prints the auth key and creates a `.env` file containing the key, country code, and API version with permissions `0600`.
 
-### 2. Configure
-
-```bash
-cp .env.example .env
-# Edit .env and paste your auth key:
-PICNIC_AUTH_KEY=<your-key-here>
-```
-
-### 3. Run
+### 2. Run
 
 ```bash
 npm run dev    # development mode
@@ -48,8 +41,6 @@ npm start      # production mode (after npm run build)
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `PICNIC_AUTH_KEY` | Yes | Auth key from login (expires after some time) |
-| `PICNIC_EMAIL` | No | Email for auth script |
-| `PICNIC_PASSWORD` | No | Password for auth script |
 | `PICNIC_COUNTRY_CODE` | No | Country code: NL, DE, or FR (default: NL) |
 | `PICNIC_API_VERSION` | No | API version (default: 15) |
 

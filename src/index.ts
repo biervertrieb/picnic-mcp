@@ -3,10 +3,23 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import dotenv from "dotenv";
 import { registerSearchProducts } from "./tools/search-products.js";
 import { registerGetProductDetails } from "./tools/get-product-details.js";
-import { registerGetCart, registerAddToCart, registerRemoveFromCart, registerClearCart } from "./tools/cart.js";
-import { registerGetDeliverySlots, registerSetDeliverySlot } from "./tools/delivery-slots.js";
+import {
+  registerGetCart,
+  registerAddToCart,
+  registerRemoveFromCart,
+  registerClearCart,
+} from "./tools/cart.js";
+import {
+  registerGetDeliverySlots,
+  registerSetDeliverySlot,
+} from "./tools/delivery-slots.js";
 import { registerPlaceOrder } from "./tools/place-order.js";
-import { registerGetDeliveries, registerGetDeliveryDetails, registerCancelDelivery, registerTrackDelivery } from "./tools/deliveries.js";
+import {
+  registerGetDeliveries,
+  registerGetDeliveryDetails,
+  registerCancelDelivery,
+  registerTrackDelivery,
+} from "./tools/deliveries.js";
 
 dotenv.config();
 

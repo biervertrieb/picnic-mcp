@@ -1,23 +1,78 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { getPicnicClient } from "./client.js";
-import { formatPrice } from "./utility.js";
+import { getPicnicClient, validateAuth } from "./client.js";
+import {
+  consumeConfirmation,
+  createConfirmation,
+} from "./confirmations.js";
+import { formatPrice, logError } from "./utility.js";
+
+// Re-import SDK types for local annotations. These match the real API response shapes.
+import type {
+  Delivery,
+  DeliveryDetail,
+} from "picnic-api/lib/domains/delivery/types.js";
+import type {
+  Order,
+  DepositBreakdown,
+} from "picnic-api/lib/domains/cart/types.js";
+
+function getDeliveryState(detail: DeliveryDetail): string {
+  return JSON.stringify({
+    status: detail.status,
+    slot: detail.slot
+      ? {
+          slotId: detail.slot.slot_id,
+          windowStart: detail.slot.window_start,
+          windowEnd: detail.slot.window_end,
+          cutOffTime: detail.slot.cut_off_time,
+        }
+      : null,
+    orders: detail.orders
+      .map((order) => ({
+        id: order.id,
+        status: order.status,
+        cancellable: order.cancellable,
+        cancellationTime: order.cancellation_time,
+        totalPrice: order.total_price,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  });
+}
 
 export function registerGetDeliveries(server: McpServer) {
   server.registerTool(
     "get_deliveries",
     {
       title: "Get Deliveries",
-      description: "List recent deliveries sorted by date (most recent first). Active/current deliveries appear at the top.",
+      description:
+        "List recent deliveries sorted by date (most recent first). Active/current deliveries appear at the top.",
       inputSchema: z.object({
-        limit: z.number().int().min(1).max(50).optional().default(5).describe("Number of recent deliveries to return (default: 5, max: 50)"),
-        status: z.enum(["CURRENT", "COMPLETED", "CANCELLED"]).array().optional().describe("Filter by delivery statuses. Leave empty for all statuses."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .default(5)
+          .describe(
+            "Number of recent deliveries to return (default: 5, max: 50)",
+          ),
+        status: z
+          .enum(["CURRENT", "COMPLETED", "CANCELLED"])
+          .array()
+          .optional()
+          .describe(
+            "Filter by delivery statuses. Leave empty for all statuses.",
+          ),
       }),
     },
     async ({ limit, status }) => {
       try {
+        await validateAuth();
         const client = getPicnicClient();
-        const deliveries = await client.delivery.getDeliveries(status);
+        const deliveries: Delivery[] =
+          await client.delivery.getDeliveries(status);
 
         if (deliveries.length === 0) {
           return { content: [{ type: "text", text: "No deliveries found." }] };
@@ -25,17 +80,24 @@ export function registerGetDeliveries(server: McpServer) {
 
         // Sort by date descending: CURRENT first, then by slot window_start or delivery_time
         const sorted = [...deliveries].sort((a, b) => {
-          if (a.status === 'CURRENT' && b.status !== 'CURRENT') return -1;
-          if (b.status === 'CURRENT' && a.status !== 'CURRENT') return 1;
+          if (a.status === "CURRENT" && b.status !== "CURRENT") return -1;
+          if (b.status === "CURRENT" && a.status !== "CURRENT") return 1;
 
-          const getTimestamp = (d: any): number => {
-            if (d.slot?.window_start) return new Date(d.slot.window_start).getTime();
-            if (d.delivery_time?.start) return new Date(d.delivery_time.start).getTime();
+          const getTimestamp = (d: Delivery): number => {
+            if (d.slot?.window_start)
+              return new Date(d.slot.window_start).getTime();
+            if (d.delivery_time?.start)
+              return new Date(d.delivery_time.start).getTime();
             if (d.eta2?.end) return new Date(d.eta2.end).getTime();
             return 0;
           };
 
-          return getTimestamp(b) - getTimestamp(a);
+          const tsA = getTimestamp(a);
+          const tsB = getTimestamp(b);
+          // Filter out deliveries with invalid dates
+          if (isNaN(tsA)) return 1;
+          if (isNaN(tsB)) return -1;
+          return tsB - tsA;
         });
 
         const shown = sorted.slice(0, limit);
@@ -49,20 +111,44 @@ export function registerGetDeliveries(server: McpServer) {
           if (dt?.start && dt?.end) {
             start = new Date(dt.start);
             end = new Date(dt.end);
+            // Validate dates are parseable
+            if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+              text += `  [Invalid delivery date]\n`;
+              continue;
+            }
           } else if (d.slot?.window_start && d.slot?.window_end) {
             start = new Date(d.slot.window_start);
             end = new Date(d.slot.window_end);
+            // Validate dates are parseable
+            if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+              text += `  [Invalid delivery slot date]\n`;
+              continue;
+            }
           } else {
             continue;
           }
 
-          const dateStr = start.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
-          const timeStart = start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-          const timeEnd = end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+          const dateStr = start.toLocaleDateString("nl-NL", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          });
+          const timeStart = start.toLocaleTimeString("nl-NL", {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const timeEnd = end.toLocaleTimeString("nl-NL", {
+            hour: "2-digit",
+            minute: "2-digit",
+          });
 
           text += `${dateStr} ${timeStart}–${timeEnd}\n`;
           text += `  Status: ${d.status}\n`;
-          text += `  Orders: ${d.orders.length}, Total: ${formatPrice(d.orders.reduce((sum: number, o: any) => sum + o.total_price, 0))}\n`;
+          const totalOrderPrice = d.orders.reduce(
+            (sum, o) => sum + o.total_price,
+            0,
+          );
+          text += `  Orders: ${d.orders.length}, Total: ${formatPrice(totalOrderPrice)}\n`;
           text += `  ID: ${d.delivery_id}\n\n`;
         }
 
@@ -72,9 +158,12 @@ export function registerGetDeliveries(server: McpServer) {
 
         return { content: [{ type: "text", text }] };
       } catch (err) {
+        logError("get_deliveries", err);
         const message = err instanceof Error ? err.message : String(err);
         return {
-          content: [{ type: "text", text: `Failed to get deliveries: ${message}` }],
+          content: [
+            { type: "text", text: `Failed to get deliveries: ${message}` },
+          ],
           isError: true,
         };
       }
@@ -87,15 +176,18 @@ export function registerGetDeliveryDetails(server: McpServer) {
     "get_delivery_details",
     {
       title: "Get Delivery Details",
-      description: "Get full details of a specific delivery including all order items, prices, deposits, and payment info.",
+      description:
+        "Get full details of a specific delivery including all order items, prices, deposits, and payment info.",
       inputSchema: z.object({
         deliveryId: z.string().describe("Delivery ID from get_deliveries"),
       }),
     },
     async ({ deliveryId }) => {
       try {
+        await validateAuth();
         const client = getPicnicClient();
-        const detail = await client.delivery.getDelivery(deliveryId);
+        const detail: DeliveryDetail =
+          await client.delivery.getDelivery(deliveryId);
 
         let text = `Delivery ${deliveryId}\n`;
         text += `Status: ${detail.status}\n`;
@@ -105,11 +197,19 @@ export function registerGetDeliveryDetails(server: McpServer) {
         if (dt?.start && dt?.end) {
           const start = new Date(dt.start);
           const end = new Date(dt.end);
-          text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+          if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+            text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+          } else {
+            text += `\nDate unavailable (invalid date format).\n\n`;
+          }
         } else if (detail.slot?.window_start && detail.slot?.window_end) {
           const start = new Date(detail.slot.window_start);
           const end = new Date(detail.slot.window_end);
-          text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+          if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+            text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n\n`;
+          } else {
+            text += `\nSlot date unavailable (invalid date format).\n\n`;
+          }
         } else {
           text += `\nDate unavailable.\n\n`;
         }
@@ -117,14 +217,23 @@ export function registerGetDeliveryDetails(server: McpServer) {
         for (const order of detail.orders) {
           text += `Order ${order.id}\n`;
           text += `  Total: ${formatPrice(order.total_price)}\n`;
-          if (order.checkout_total_price !== order.total_price) {
+          if (
+            order.checkout_total_price !== undefined &&
+            order.checkout_total_price !== order.total_price
+          ) {
             text += `  Checkout total: ${formatPrice(order.checkout_total_price)}\n`;
           }
           if (order.total_savings > 0) {
             text += `  Savings: ${formatPrice(order.total_savings)}\n`;
           }
+          // TODO: Verify actual API response shape for deposit_breakdown.
+          // SDK types say DepositBreakdown = { type: string; value: number; count: number },
+          // but runtime may differ. Test against live data.
           if (order.deposit_breakdown && order.deposit_breakdown.length > 0) {
-            const depositTotal = order.deposit_breakdown.reduce((sum: number, d: any) => sum + d.value * d.count, 0);
+            const depositTotal = order.deposit_breakdown.reduce(
+              (sum, d) => sum + d.value * d.count,
+              0,
+            );
             text += `  Deposits: ${formatPrice(depositTotal)}\n`;
           }
 
@@ -133,11 +242,15 @@ export function registerGetDeliveryDetails(server: McpServer) {
             const article = line.items[0];
             if (!article) continue;
             const name = article.name || "Unknown";
-            const qty = article.unit_quantity ? ` ${article.unit_quantity}` : "";
+            const qty = article.unit_quantity
+              ? ` ${article.unit_quantity}`
+              : "";
 
             // Get quantity from decorators (QUANTITY decorator)
             let count = 1;
-            const qtyDecorator = article.decorators?.find((d: any) => d.type === 'QUANTITY');
+            const qtyDecorator: any = article.decorators?.find(
+              (d: any) => d.type === "QUANTITY",
+            );
             if (qtyDecorator) {
               count = qtyDecorator.quantity;
             }
@@ -154,7 +267,10 @@ export function registerGetDeliveryDetails(server: McpServer) {
           text += `\n`;
         }
 
-        if (detail.returned_containers && detail.returned_containers.length > 0) {
+        if (
+          detail.returned_containers &&
+          detail.returned_containers.length > 0
+        ) {
           text += `Returned containers:\n`;
           for (const rc of detail.returned_containers) {
             text += `  - ${rc.localized_name}: ${rc.quantity}x\n`;
@@ -163,9 +279,15 @@ export function registerGetDeliveryDetails(server: McpServer) {
 
         return { content: [{ type: "text", text }] };
       } catch (err) {
+        logError("get_delivery_details", err);
         const message = err instanceof Error ? err.message : String(err);
         return {
-          content: [{ type: "text", text: `Failed to get delivery details: ${message}` }],
+          content: [
+            {
+              type: "text",
+              text: `Failed to get delivery details: ${message}`,
+            },
+          ],
           isError: true,
         };
       }
@@ -178,42 +300,64 @@ export function registerCancelDelivery(server: McpServer) {
     "cancel_delivery",
     {
       title: "Cancel Delivery",
-      description: "Cancel a placed order's delivery. Two-phase: first call shows summary and asks for confirmation, second call with confirm=true executes.",
+      description:
+        "Cancel a placed order's delivery. First call returns a state-bound confirmation token; repeat with that token to execute.",
       inputSchema: z.object({
-        deliveryId: z.string().describe("Delivery ID to cancel"),
-        confirm: z.boolean().optional().default(false).describe("Set to true to confirm cancellation (first call omits this)"),
+        deliveryId: z.string().trim().min(1).max(200).describe("Delivery ID to cancel"),
+        confirmationToken: z
+          .string()
+          .uuid()
+          .optional()
+          .describe("Token returned by the preview call"),
       }),
     },
-    async ({ deliveryId, confirm }) => {
-      if (!confirm) {
-        try {
-          const client = getPicnicClient();
-          const detail = await client.delivery.getDelivery(deliveryId);
+    async ({ deliveryId, confirmationToken }) => {
+      try {
+        await validateAuth();
+        const client = getPicnicClient();
+        const detail: DeliveryDetail =
+          await client.delivery.getDelivery(deliveryId);
 
-          // Check if cancellation is possible
-          const cutoffTime = detail.slot?.cut_off_time ? new Date(detail.slot.cut_off_time) : null;
+        if (!confirmationToken) {
+
+          // Check if cancellation is possible using the SDK's slot type which has cut_off_time
+          const cutoffTime = detail.slot?.cut_off_time
+            ? new Date(detail.slot.cut_off_time)
+            : null;
           const now = new Date();
-          const pastCutoff = cutoffTime && now > cutoffTime;
+          const pastCutoff = cutoffTime && !isNaN(cutoffTime.getTime()) && now > cutoffTime;
 
           let text = `Cancel delivery ${deliveryId}?\n`;
           text += `Status: ${detail.status}\n`;
           const dt = detail.delivery_time;
           if (dt?.start) {
             const start = new Date(dt.start);
-            text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
-            if (dt.end) {
-              const end = new Date(dt.end);
-              text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+            if (!isNaN(start.getTime())) {
+              text += `Date: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+              if (dt.end) {
+                const end = new Date(dt.end);
+                if (!isNaN(end.getTime())) {
+                  text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+                }
+              }
+              text += "\n";
+            } else {
+              text += `Date unavailable (invalid date format)\n`;
             }
-            text += "\n";
           } else if (detail.slot?.window_start) {
             const start = new Date(detail.slot.window_start);
-            text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
-            if (detail.slot?.window_end) {
-              const end = new Date(detail.slot.window_end);
-              text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+            if (!isNaN(start.getTime())) {
+              text += `Slot: ${start.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${start.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+              if (detail.slot?.window_end) {
+                const end = new Date(detail.slot.window_end);
+                if (!isNaN(end.getTime())) {
+                  text += `–${end.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`;
+                }
+              }
+              text += "\n";
+            } else {
+              text += `Slot date unavailable (invalid date format)\n`;
             }
-            text += "\n";
           }
 
           for (const order of detail.orders) {
@@ -222,7 +366,9 @@ export function registerCancelDelivery(server: McpServer) {
               const article = line.items[0];
               if (!article) continue;
               let count = 1;
-              const qtyDecorator = article.decorators?.find((d: any) => d.type === 'QUANTITY');
+              const qtyDecorator: any = article.decorators?.find(
+                (d: any) => d.type === "QUANTITY",
+              );
               if (qtyDecorator) {
                 count = qtyDecorator.quantity;
               }
@@ -232,32 +378,42 @@ export function registerCancelDelivery(server: McpServer) {
           }
 
           if (pastCutoff) {
-            text += `\n⚠️  Past the cancellation deadline. This delivery may already be out for delivery.\n`;
+            text += `\nWARNING: Past the cancellation deadline. This delivery may already be out for delivery.\n`;
           }
 
-          text += `\nReply 'confirm' to cancel this delivery.`;
+          const token = createConfirmation({
+            operation: "cancel_delivery",
+            targetId: deliveryId,
+            state: getDeliveryState(detail),
+          });
+          text += `\nConfirmation token: ${token}\n`;
+          text +=
+            "Call cancel_delivery again with the same deliveryId and confirmationToken within 5 minutes.";
           return { content: [{ type: "text", text }] };
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          return {
-            content: [{ type: "text", text: `Failed to get delivery details for cancellation: ${message}` }],
-            isError: true,
-          };
         }
-      }
 
-      // confirm === true — execute the cancellation
-      try {
-        const client = getPicnicClient();
+        consumeConfirmation(confirmationToken, {
+          operation: "cancel_delivery",
+          targetId: deliveryId,
+          state: getDeliveryState(detail),
+        });
         await client.delivery.cancelDelivery(deliveryId);
 
         return {
-          content: [{ type: "text", text: `Delivery ${deliveryId} has been cancelled.` }],
+          content: [
+            {
+              type: "text",
+              text: `Delivery ${deliveryId} has been cancelled.`,
+            },
+          ],
         };
       } catch (err) {
+        logError("cancel_delivery", err);
         const message = err instanceof Error ? err.message : String(err);
         return {
-          content: [{ type: "text", text: `Failed to cancel delivery: ${message}` }],
+          content: [
+            { type: "text", text: `Failed to cancel delivery: ${message}` },
+          ],
           isError: true,
         };
       }
@@ -270,13 +426,15 @@ export function registerTrackDelivery(server: McpServer) {
     "track_delivery",
     {
       title: "Track Delivery",
-      description: "Get live tracking info for a delivery: driver name, ETA, and whether the driver is en route.",
+      description:
+        "Get live tracking info for a delivery: driver name, ETA, and whether the driver is en route.",
       inputSchema: z.object({
         deliveryId: z.string().describe("Delivery ID to track"),
       }),
     },
     async ({ deliveryId }) => {
       try {
+        await validateAuth();
         const client = getPicnicClient();
 
         // Fetch position and scenario in parallel
@@ -289,28 +447,61 @@ export function registerTrackDelivery(server: McpServer) {
 
         // ETA from position
         if (position.status === "fulfilled" && position.value) {
-          const eta = new Date(position.value.eta);
-          const windowStart = new Date(position.value.eta_window.start);
-          const windowEnd = new Date(position.value.eta_window.end);
-          text += `ETA: ${eta.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
-          text += `Window: ${windowStart.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${windowEnd.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
-          text += `En route: ${position.value.scenario_in_progress ? "Yes" : "No"}\n`;
+          const pos = position.value;
+          if (!pos.eta || !pos.eta_window?.start || !pos.eta_window.end) {
+            text += `Position data incomplete.\n`;
+          } else {
+            try {
+              const eta = new Date(pos.eta);
+              const windowStart = new Date(pos.eta_window.start);
+              const windowEnd = new Date(pos.eta_window.end);
+
+              if (isNaN(eta.getTime()) || isNaN(windowStart.getTime()) || isNaN(windowEnd.getTime())) {
+                text += `ETA: invalid date\n`;
+              } else {
+                text += `ETA: ${eta.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
+                text += `Window: ${windowStart.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}–${windowEnd.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}\n`;
+              }
+            } catch (err) {
+              logError("track_delivery.position", err);
+              text += `ETA: error parsing position data\n`;
+            }
+            text += `En route: ${pos.scenario_in_progress ? "Yes" : "No"}\n`;
+          }
         } else if (position.status === "rejected") {
-          text += `Position data unavailable.\n`;
+          const message = position.reason instanceof Error ? position.reason.message : String(position.reason);
+          logError("track_delivery.position", position.reason);
+          text += `Position data unavailable: ${message}\n`;
         }
 
         // Driver from scenario
         if (scenario.status === "fulfilled" && scenario.value?.driver) {
-          text += `\nDriver: ${scenario.value.driver.name}\n`;
+          const driver = scenario.value.driver;
+          if (!driver.name) {
+            text += `\nDriver info incomplete.\n`;
+          } else {
+            text += `\nDriver: ${driver.name}\n`;
+          }
+        } else if (scenario.status === "rejected") {
+          const message = scenario.reason instanceof Error ? scenario.reason.message : String(scenario.reason);
+          logError("track_delivery.scenario", scenario.reason);
+          text += `Driver info unavailable: ${message}\n`;
         } else {
           text += `\nDriver info not available yet.\n`;
         }
 
+        if (position.status === "rejected" && scenario.status === "rejected") {
+          text += `\n⚠️  Could not retrieve tracking data. The delivery may not be active or the ID is invalid.`;
+        }
+
         return { content: [{ type: "text", text }] };
       } catch (err) {
+        logError("track_delivery", err);
         const message = err instanceof Error ? err.message : String(err);
         return {
-          content: [{ type: "text", text: `Failed to track delivery: ${message}` }],
+          content: [
+            { type: "text", text: `Failed to track delivery: ${message}` },
+          ],
           isError: true,
         };
       }

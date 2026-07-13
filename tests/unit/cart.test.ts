@@ -1,0 +1,238 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createTestServer } from "../mocks/test-server.js";
+
+vi.mock("../../src/tools/client.js", () => ({
+  getPicnicClient: vi.fn(),
+  validateAuth: vi.fn().mockResolvedValue(undefined),
+}));
+
+const { getPicnicClient } = await import("../../src/tools/client.js");
+
+import { registerAddToCart, registerRemoveFromCart, registerGetCart, registerClearCart } from "../../src/tools/cart.js";
+
+describe("cart tools", () => {
+  let server: ReturnType<typeof createTestServer>;
+  let mockClient: any;
+
+  beforeEach(() => {
+    server = createTestServer();
+    mockClient = {
+      cart: {
+        getCart: vi.fn(),
+        addProductToCart: vi.fn(),
+        removeProductFromCart: vi.fn(),
+        clearCart: vi.fn(),
+      },
+    };
+    (getPicnicClient as any).mockReturnValue(mockClient);
+
+    // Register all cart tools
+    registerGetCart(server as any);
+    registerAddToCart(server as any);
+    registerRemoveFromCart(server as any);
+    registerClearCart(server as any);
+  });
+
+  describe("add_to_cart", () => {
+    it("passes the selling unit ID unchanged to the SDK", async () => {
+      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
+
+      await server.callTool("add_to_cart", { productId: "s11295810", quantity: 2 });
+
+      expect(mockClient.cart.addProductToCart).toHaveBeenCalledWith("s11295810", 2);
+    });
+
+    it("passes through whatever quantity is provided", async () => {
+      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
+
+      await server.callTool("add_to_cart", { productId: "s11295810", quantity: 5 });
+
+      expect(mockClient.cart.addProductToCart).toHaveBeenCalledWith("s11295810", 5);
+    });
+
+    it("returns success message with original product ID (including prefix)", async () => {
+      mockClient.cart.addProductToCart.mockResolvedValue(undefined);
+
+      const result = await server.callTool("add_to_cart", { productId: "s11295810", quantity: 3 });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("3x");
+      expect(result.content[0].text).toContain("s11295810"); // shows original ID to user
+    });
+
+    it("returns error when SDK throws", async () => {
+      mockClient.cart.addProductToCart.mockRejectedValue(new Error("product not found"));
+
+      const result = await server.callTool("add_to_cart", { productId: "s99999999" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Failed to add to cart");
+    });
+  });
+
+  describe("remove_from_cart", () => {
+    const cart = {
+      state_token: "cart-state-1",
+      items: [
+        {
+          items: [{ id: "s11295810", name: "Water" }],
+        },
+      ],
+    };
+
+    function getConfirmationToken(text: string): string {
+      const token = text.match(/Confirmation token: ([0-9a-f-]+)/)?.[1];
+      if (!token) throw new Error("Confirmation token missing from response");
+      return token;
+    }
+
+    it("previews removal without changing the cart", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+      mockClient.cart.removeProductFromCart.mockResolvedValue(undefined);
+
+      const result = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 1,
+      });
+
+      expect(result.content[0].text).toContain("Remove 1x Water");
+      expect(result.content[0].text).toContain("Confirmation token:");
+      expect(mockClient.cart.removeProductFromCart).not.toHaveBeenCalled();
+    });
+
+    it("removes the product when the token and cart state match", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+      mockClient.cart.removeProductFromCart.mockResolvedValue(undefined);
+
+      const preview = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 1,
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 1,
+        confirmationToken,
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Removed 1x product s11295810");
+      expect(mockClient.cart.removeProductFromCart).toHaveBeenCalledWith(
+        "s11295810",
+        1,
+      );
+    });
+
+    it("rejects removal when the cart changed after preview", async () => {
+      mockClient.cart.getCart
+        .mockResolvedValueOnce(cart)
+        .mockResolvedValueOnce({ ...cart, state_token: "cart-state-2" });
+
+      const preview = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 1,
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("remove_from_cart", {
+        productId: "s11295810",
+        quantity: 1,
+        confirmationToken,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("state changed");
+      expect(mockClient.cart.removeProductFromCart).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("get_cart", () => {
+    it("returns empty cart message when cart is empty", async () => {
+      mockClient.cart.getCart.mockResolvedValue({ total_count: 0, items: [], total_price: 0, deposit_breakdown: [] });
+
+      const result = await server.callTool("get_cart", {});
+
+      expect(result.content[0].text).toBe("Your cart is empty.");
+    });
+
+    it("lists items with prices when cart has items", async () => {
+      mockClient.cart.getCart.mockResolvedValue({
+        total_count: 2,
+        items: [
+          {
+            type: "ORDER_LINE" as const,
+            id: "line1",
+            items: [{ type: "ORDER_ARTICLE" as const, id: "a1", name: "Water", unit_quantity: "6 x 500 ml" }],
+            display_price: 250,
+          },
+        ],
+        total_price: 250,
+        deposit_breakdown: [],
+      });
+
+      const result = await server.callTool("get_cart", {});
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Water");
+      expect(result.content[0].text).toContain("\u20AC2.50"); // EUR sign + price
+    });
+
+    it("returns error when SDK throws", async () => {
+      mockClient.cart.getCart.mockRejectedValue(new Error("auth expired"));
+
+      const result = await server.callTool("get_cart", {});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Failed to get cart");
+    });
+  });
+
+  describe("clear_cart", () => {
+    const cart = {
+      id: "cart_1",
+      state_token: "cart-state-1",
+      total_count: 2,
+    };
+
+    function getConfirmationToken(text: string): string {
+      const token = text.match(/Confirmation token: ([0-9a-f-]+)/)?.[1];
+      if (!token) throw new Error("Confirmation token missing from response");
+      return token;
+    }
+
+    it("previews clearing without changing the cart", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+      mockClient.cart.clearCart.mockResolvedValue(undefined);
+
+      const result = await server.callTool("clear_cart", {});
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Clear all 2 items");
+      expect(result.content[0].text).toContain("Confirmation token:");
+      expect(mockClient.cart.clearCart).not.toHaveBeenCalled();
+    });
+
+    it("clears the cart when the token and cart state match", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+      mockClient.cart.clearCart.mockResolvedValue(undefined);
+
+      const preview = await server.callTool("clear_cart", {});
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("clear_cart", { confirmationToken });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toBe("Cart cleared.");
+      expect(mockClient.cart.clearCart).toHaveBeenCalledOnce();
+    });
+
+    it("returns error when SDK throws", async () => {
+      mockClient.cart.getCart.mockResolvedValue(cart);
+      mockClient.cart.clearCart.mockRejectedValue(new Error("cart locked"));
+
+      const preview = await server.callTool("clear_cart", {});
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("clear_cart", { confirmationToken });
+
+      expect(result.isError).toBe(true);
+    });
+  });
+});

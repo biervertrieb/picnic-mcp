@@ -1,0 +1,294 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createTestServer } from "../mocks/test-server.js";
+
+vi.mock("../../src/tools/client.js", () => ({
+  getPicnicClient: vi.fn(),
+  validateAuth: vi.fn().mockResolvedValue(undefined),
+}));
+
+const { getPicnicClient } = await import("../../src/tools/client.js");
+
+import { registerGetDeliveries, registerGetDeliveryDetails, registerCancelDelivery } from "../../src/tools/deliveries.js";
+
+describe("deliveries", () => {
+  let server: ReturnType<typeof createTestServer>;
+  let mockClient: any;
+
+  beforeEach(() => {
+    server = createTestServer();
+    mockClient = {
+      delivery: {
+        getDeliveries: vi.fn(),
+        getDelivery: vi.fn(),
+        cancelDelivery: vi.fn(),
+      },
+    };
+    (getPicnicClient as any).mockReturnValue(mockClient);
+
+    registerGetDeliveries(server as any);
+    registerGetDeliveryDetails(server as any);
+    registerCancelDelivery(server as any);
+  });
+
+  describe("get_deliveries", () => {
+    it("returns empty message when no deliveries found", async () => {
+      mockClient.delivery.getDeliveries.mockResolvedValue([]);
+
+      const result = await server.callTool("get_deliveries", {});
+
+      expect(result.content[0].text).toBe("No deliveries found.");
+    });
+
+    it("sorts CURRENT deliveries first and filters invalid dates", async () => {
+      mockClient.delivery.getDeliveries.mockResolvedValue([
+        {
+          status: "COMPLETED",
+          delivery_id: "del_1",
+          slot: null,
+          delivery_time: { start: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), end: new Date().toISOString() },
+          eta2: null,
+          orders: [{ total_price: 2500 }],
+        },
+        {
+          status: "CURRENT",
+          delivery_id: "del_2",
+          slot: { window_start: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), window_end: "" },
+          delivery_time: null,
+          eta2: null,
+          orders: [{ total_price: 3500 }],
+        },
+      ]);
+
+      const result = await server.callTool("get_deliveries", {});
+
+      expect(result.isError).toBeUndefined();
+      // CURRENT should appear first
+      const text = result.content[0].text;
+      expect(text.indexOf("del_2")).toBeLessThan(text.indexOf("del_1"));
+    });
+
+    it("handles deliveries with invalid date formats", async () => {
+      mockClient.delivery.getDeliveries.mockResolvedValue([
+        {
+          status: "CURRENT",
+          delivery_id: "del_invalid",
+          slot: { window_start: "not-a-date", window_end: "" },
+          delivery_time: null,
+          eta2: null,
+          orders: [{ total_price: 0 }],
+        },
+      ]);
+
+      const result = await server.callTool("get_deliveries", {});
+
+      expect(result.isError).toBeUndefined();
+      // Should handle gracefully without throwing
+      expect(typeof result.content[0].text).toBe("string");
+    });
+
+    it("returns error when SDK throws", async () => {
+      mockClient.delivery.getDeliveries.mockRejectedValue(new Error("auth expired"));
+
+      const result = await server.callTool("get_deliveries", {});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Failed to get deliveries");
+    });
+  });
+
+  describe("get_delivery_details", () => {
+    it("returns full details with delivery time for COMPLETED orders", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        status: "COMPLETED",
+        delivery_time: {
+          start: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+          end: new Date().toISOString(),
+        },
+        slot: null,
+        orders: [
+          {
+            id: "order_1",
+            total_price: 2500,
+            checkout_total_price: undefined,
+            total_savings: 0,
+            deposit_breakdown: [],
+            items: [
+              {
+                display_price: 2500,
+                items: [{ name: "Water", unit_quantity: "6 x 500 ml", decorators: [] }],
+              },
+            ],
+          },
+        ],
+        returned_containers: [],
+      });
+
+      const result = await server.callTool("get_delivery_details", { deliveryId: "del_1" });
+
+      expect(result.isError).toBeUndefined();
+      const text = result.content[0].text;
+      expect(text).toContain("Delivery del_1");
+      expect(text).toContain("Status: COMPLETED");
+      expect(text).toContain("Water");
+    });
+
+    it("returns slot info for CURRENT deliveries", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        status: "CURRENT",
+        delivery_time: null,
+        slot: {
+          window_start: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          window_end: new Date(Date.now() + 26 * 60 * 60 * 1000).toISOString(),
+        },
+        orders: [],
+        returned_containers: [],
+      });
+
+      const result = await server.callTool("get_delivery_details", { deliveryId: "del_2" });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Slot");
+    });
+
+    it("handles invalid date formats in delivery details", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        status: "CURRENT",
+        delivery_time: null,
+        slot: {
+          window_start: "invalid-date",
+          window_end: "also-invalid",
+        },
+        orders: [],
+        returned_containers: [],
+      });
+
+      const result = await server.callTool("get_delivery_details", { deliveryId: "del_invalid" });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Slot date unavailable");
+    });
+
+    it("returns error when SDK throws", async () => {
+      mockClient.delivery.getDelivery.mockRejectedValue(new Error("delivery not found"));
+
+      const result = await server.callTool("get_delivery_details", { deliveryId: "del_nonexistent" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Failed to get delivery details");
+    });
+  });
+
+  describe("cancel_delivery", () => {
+    const delivery = {
+      status: "CURRENT",
+      slot: {
+        slot_id: "slot_1",
+        window_start: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+        window_end: "",
+        cut_off_time: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      },
+      delivery_time: null,
+      orders: [
+        {
+          id: "order_1",
+          status: "CURRENT",
+          cancellable: true,
+          cancellation_time: null,
+          total_price: 2500,
+          items: [
+            {
+              display_price: 2500,
+              items: [{ name: "Milk", unit_quantity: "", decorators: [] }],
+            },
+          ],
+        },
+      ],
+    };
+
+    function getConfirmationToken(text: string): string {
+      const token = text.match(/Confirmation token: ([0-9a-f-]+)/)?.[1];
+      if (!token) throw new Error("Confirmation token missing from response");
+      return token;
+    }
+
+    it("shows a state-bound cancellation preview", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue(delivery);
+
+      const result = await server.callTool("cancel_delivery", { deliveryId: "del_1" });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Cancel delivery del_1");
+      expect(result.content[0].text).toContain("Confirmation token:");
+      expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
+    });
+
+    it("shows warning when past cancellation deadline", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue({
+        ...delivery,
+        slot: {
+          ...delivery.slot,
+          cut_off_time: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        },
+      });
+
+      const result = await server.callTool("cancel_delivery", { deliveryId: "del_2" });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("WARNING: Past the cancellation deadline");
+    });
+
+    it("executes cancellation when token and delivery state match", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue(delivery);
+      mockClient.delivery.cancelDelivery.mockResolvedValue(undefined);
+
+      const preview = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+        confirmationToken,
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(result.content[0].text).toContain("Delivery del_1 has been cancelled");
+      expect(mockClient.delivery.cancelDelivery).toHaveBeenCalledWith("del_1");
+    });
+
+    it("rejects cancellation when delivery state changed after preview", async () => {
+      mockClient.delivery.getDelivery
+        .mockResolvedValueOnce(delivery)
+        .mockResolvedValueOnce({ ...delivery, status: "COMPLETED" });
+
+      const preview = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+        confirmationToken,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("state changed");
+      expect(mockClient.delivery.cancelDelivery).not.toHaveBeenCalled();
+    });
+
+    it("returns error when cancellation fails", async () => {
+      mockClient.delivery.getDelivery.mockResolvedValue(delivery);
+      mockClient.delivery.cancelDelivery.mockRejectedValue(new Error("already delivered"));
+
+      const preview = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+      });
+      const confirmationToken = getConfirmationToken(preview.content[0].text);
+      const result = await server.callTool("cancel_delivery", {
+        deliveryId: "del_1",
+        confirmationToken,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Failed to cancel delivery");
+    });
+  });
+});
