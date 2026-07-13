@@ -111,4 +111,52 @@ describe("Picnic client utilities", () => {
     await expect(request).rejects.toBeInstanceOf(RequestTimeoutError);
     expect(requestSignal?.aborted).toBe(true);
   });
+
+  it("returns JSON from successful transport requests", async () => {
+    const fetchRequest = vi.fn(async () =>
+      new Response(JSON.stringify({ status: "CURRENT" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await expect(
+      sendPicnicRequest<{ status: string }>(
+        {
+          url: "https://example.invalid/api",
+          baseHeaders: { authorization: "test" },
+          picnicHeaders: { "x-picnic-agent": "test" },
+        },
+        "GET",
+        "/deliveries/summary",
+        null,
+        true,
+        false,
+        100,
+        fetchRequest,
+      ),
+    ).resolves.toEqual({ status: "CURRENT" });
+    expect(fetchRequest).toHaveBeenCalledOnce();
+  });
+
+  it("classifies HTTP authentication failures", async () => {
+    const fetchRequest = vi.fn(async () => new Response(null, { status: 401 }));
+
+    await expect(
+      sendPicnicRequest(
+        {
+          url: "https://example.invalid/api",
+          baseHeaders: {},
+          picnicHeaders: {},
+        },
+        "GET",
+        "/cart",
+        null,
+        false,
+        false,
+        100,
+        fetchRequest,
+      ),
+    ).rejects.toBeInstanceOf(AuthenticationError);
+  });
 });

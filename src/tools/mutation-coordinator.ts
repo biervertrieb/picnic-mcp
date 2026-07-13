@@ -24,17 +24,17 @@ export class MutationCoordinator {
     });
 
     await previous;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer!: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new RequestTimeoutError()),
+        this.actionTimeoutMs,
+      );
+    });
     try {
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new RequestTimeoutError()),
-          this.actionTimeoutMs,
-        );
-      });
       return await Promise.race([action(), timeout]);
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
       release();
     }
   }
