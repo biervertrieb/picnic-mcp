@@ -73,6 +73,7 @@ The server resolves `.env` from its working directory. Set `PICNIC_ENV_FILE` to 
 | `set_delivery_slot` | Select and verify a delivery slot |
 | `place_order` | Validate checkout, preview it, and confirm it once |
 | `get_deliveries` | List current and historical deliveries |
+| `get_current_order_status` | Return every current placed order and its delivery status |
 | `get_delivery_details` | Return products, totals, deposits, and payment summary |
 | `cancel_delivery` | Validate, preview, and confirm delivery cancellation |
 | `track_delivery` | Return live ETA, route state, and driver information |
@@ -87,7 +88,7 @@ Destructive operations use a two-call flow. The preview returns a single-use UUI
 
 Confirmations are rejected when the cart or delivery changes. Mutations are serialized locally, and ambiguous checkout or cancellation failures are reconciled against Picnic before a result is returned. Tokens are process-local and become invalid when the server restarts.
 
-Read requests have a 20-second response deadline. The current `picnic-api` dependency cannot cancel in-flight requests, so mutation requests are not locally timed out; their queue remains locked until the real request settles. This avoids reporting a failed mutation that later completes remotely.
+All Picnic HTTP requests have a 20-second abort deadline. Mutation queues also have a 90-second fail-safe lease, so an operation that never settles cannot block later requests until restart. Ambiguous mutation failures are still reconciled against Picnic because aborting a client request cannot prove whether the server applied it.
 
 ## Configuration
 

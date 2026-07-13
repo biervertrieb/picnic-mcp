@@ -41,7 +41,7 @@ describe("MCP server", () => {
   it("registers all tools with schemas and annotations", async () => {
     const { tools } = await client.listTools();
 
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(14);
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "search_products",
@@ -54,6 +54,7 @@ describe("MCP server", () => {
         "set_delivery_slot",
         "place_order",
         "get_deliveries",
+        "get_current_order_status",
         "get_delivery_details",
         "cancel_delivery",
         "track_delivery",
@@ -114,5 +115,22 @@ describe("MCP server", () => {
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toEqual({ total: 0, deliveries: [] });
     expect(mockClient.delivery.getDeliveries).toHaveBeenCalledWith(undefined);
+  });
+
+  it("returns current order status through the MCP protocol", async () => {
+    const result = await client.callTool({
+      name: "get_current_order_status",
+      arguments: {},
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      totalDeliveries: 0,
+      totalOrders: 0,
+      deliveries: [],
+    });
+    expect(mockClient.delivery.getDeliveries).toHaveBeenCalledWith([
+      "CURRENT",
+    ]);
   });
 });

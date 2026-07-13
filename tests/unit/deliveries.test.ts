@@ -6,7 +6,12 @@ import {
   structuredContent,
 } from "../mocks/test-server.js";
 
-import { registerGetDeliveries, registerGetDeliveryDetails, registerCancelDelivery } from "../../src/tools/deliveries.js";
+import {
+  registerCancelDelivery,
+  registerGetCurrentOrderStatus,
+  registerGetDeliveries,
+  registerGetDeliveryDetails,
+} from "../../src/tools/deliveries.js";
 
 function createMockClient() {
   return {
@@ -28,6 +33,7 @@ describe("deliveries", () => {
     const context = createTestContext(mockClient);
 
     registerGetDeliveries(asMcpServer(server), context);
+    registerGetCurrentOrderStatus(asMcpServer(server), context);
     registerGetDeliveryDetails(asMcpServer(server), context);
     registerCancelDelivery(asMcpServer(server), context);
   });
@@ -97,6 +103,65 @@ describe("deliveries", () => {
 
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Failed to get deliveries");
+    });
+  });
+
+  describe("get_current_order_status", () => {
+    it("returns an empty status when there are no current orders", async () => {
+      mockClient.delivery.getDeliveries.mockResolvedValue([]);
+
+      const result = await server.callTool("get_current_order_status", {});
+
+      expect(result.content[0].text).toBe("No current placed orders.");
+      expect(structuredContent(result)).toEqual({
+        totalDeliveries: 0,
+        totalOrders: 0,
+        deliveries: [],
+      });
+      expect(mockClient.delivery.getDeliveries).toHaveBeenCalledWith([
+        "CURRENT",
+      ]);
+    });
+
+    it("returns every current order grouped by delivery", async () => {
+      mockClient.delivery.getDeliveries.mockResolvedValue([
+        {
+          delivery_id: "delivery_1",
+          status: "CURRENT",
+          slot: {
+            window_start: "2026-07-13T20:10:00.000+02:00",
+            window_end: "2026-07-13T22:00:00.000+02:00",
+          },
+          orders: [
+            {
+              id: "408-451-1407",
+              status: "CURRENT",
+              total_price: 5102,
+              cancellation_time: null,
+            },
+            {
+              id: "404-741-1923",
+              status: "CURRENT",
+              total_price: 697,
+              cancellation_time: null,
+            },
+          ],
+        },
+      ]);
+
+      const result = await server.callTool("get_current_order_status", {});
+      const content = structuredContent(result);
+
+      expect(result.content[0].text).toContain("408-451-1407: CURRENT");
+      expect(content).toMatchObject({
+        totalDeliveries: 1,
+        totalOrders: 2,
+      });
+      const deliveries = content.deliveries as Array<Record<string, unknown>>;
+      expect(deliveries[0]).toMatchObject({
+        deliveryId: "delivery_1",
+        status: "CURRENT",
+      });
     });
   });
 

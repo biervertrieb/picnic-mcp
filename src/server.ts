@@ -7,6 +7,7 @@ import {
 } from "./tools/cart.js";
 import {
   registerCancelDelivery,
+  registerGetCurrentOrderStatus,
   registerGetDeliveries,
   registerGetDeliveryDetails,
   registerTrackDelivery,
@@ -37,6 +38,7 @@ export function createServer(context: AppContext = createAppContext()): McpServe
   registerSetDeliverySlot(server, context);
   registerPlaceOrder(server, context);
   registerGetDeliveries(server, context);
+  registerGetCurrentOrderStatus(server, context);
   registerGetDeliveryDetails(server, context);
   registerCancelDelivery(server, context);
   registerTrackDelivery(server, context);

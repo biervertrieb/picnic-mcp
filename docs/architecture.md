@@ -6,11 +6,11 @@
 
 Each `AppContext` owns its Picnic gateway, authentication cache, confirmation store, and mutation coordinator. Multiple server instances in one process therefore do not share credentials, tokens, or queues.
 
-The Picnic gateway in `src/tools/client.ts` is the only module that imports internal `picnic-api` types. It applies deadlines explicitly to read methods and normalizes dependency failures into project-owned errors. Mutations are not deadline-raced because the dependency does not support `AbortSignal`.
+The Picnic gateway in `src/tools/client.ts` is the only module that imports internal `picnic-api` types. It replaces the dependency's transport with an equivalent fetch implementation that applies an `AbortController` deadline to every request and normalizes failures into project-owned errors.
 
 ## Safety Model
 
-Cart and delivery mutations use independent FIFO queues. A mutation holds its queue until the underlying operation settles. Destructive tools require a single-use confirmation token bound to the target, arguments, and a canonical state snapshot.
+Cart and delivery mutations use independent FIFO queues. A mutation normally holds its queue until the underlying operation settles, with a 90-second fail-safe lease to prevent permanent blockage. Destructive tools require a single-use confirmation token bound to the target, arguments, and a canonical state snapshot.
 
 Preview reads wait for preceding local mutations. Execution always reads state again and rejects stale confirmations. Checkout, cancellation, cart mutations, and slot selection reconcile ambiguous failures against current Picnic state.
 
@@ -34,7 +34,7 @@ Live destructive requests are intentionally excluded from automated tests.
 
 1. Define bounded Zod input and output schemas.
 2. Select accurate read-only, idempotent, and destructive annotations.
-3. Add the operation to the explicit gateway deadline policy if it is a read.
+3. Use the Picnic gateway so the request inherits transport cancellation and error normalization.
 4. Serialize mutations through the appropriate context coordinator.
 5. Require a state-bound confirmation for destructive behavior.
 6. Reconcile mutation responses when the outcome can be ambiguous.
