@@ -87,6 +87,7 @@ describe("MCP server", () => {
     expect(result.structuredContent).toEqual({
       query: "milk",
       total: 1,
+      truncated: false,
       results: [
         { id: "s123", name: "Milk", price: 199, unitQuantity: "1 l" },
       ],

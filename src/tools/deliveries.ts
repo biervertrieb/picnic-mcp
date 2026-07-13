@@ -386,8 +386,9 @@ export function registerCancelDelivery(server: McpServer, context: AppContext) {
         const client = context.picnic.getClient();
 
         if (!confirmationToken) {
-          const detail: DeliveryDetail =
-            await client.delivery.getDelivery(deliveryId);
+          const detail: DeliveryDetail = await context.mutations.withDelivery(
+            () => client.delivery.getDelivery(deliveryId),
+          );
           assertCancellationEligible(detail);
 
           let text = `Cancel delivery ${deliveryId}?\n`;

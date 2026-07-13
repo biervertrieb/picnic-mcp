@@ -20,4 +20,4 @@ jobs:
       - run: npm run coverage
       - run: npm run build
       - run: node dist/index.js < /dev/null
-      - run: npm pack --dry-run
+      - run: npm run test:package

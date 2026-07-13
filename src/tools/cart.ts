@@ -239,7 +239,9 @@ export function registerRemoveFromCart(server: McpServer, context: AppContext) {
         const client = context.picnic.getClient();
 
         if (!confirmationToken) {
-          const cart = await client.cart.getCart();
+          const cart = await context.mutations.withCart(() =>
+            client.cart.getCart(),
+          );
           if (!cart.state_token) {
             throw new ActionError("Picnic did not return a cart state token.");
           }
@@ -367,7 +369,9 @@ export function registerClearCart(server: McpServer, context: AppContext) {
         const client = context.picnic.getClient();
 
         if (!confirmationToken) {
-          const cart = await client.cart.getCart();
+          const cart = await context.mutations.withCart(() =>
+            client.cart.getCart(),
+          );
           if (!cart.state_token) {
             throw new ActionError("Picnic did not return a cart state token.");
           }

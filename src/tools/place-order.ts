@@ -40,7 +40,9 @@ export function registerPlaceOrder(server: McpServer, context: AppContext) {
         const client = context.picnic.getClient();
 
         if (!confirmationToken) {
-          const cart = await client.cart.getCart();
+          const cart = await context.mutations.withCart(() =>
+            client.cart.getCart(),
+          );
           if (cart.id !== orderId) {
             throw new ActionError(
               `Order ID ${orderId} does not match the current cart ${cart.id}.`,

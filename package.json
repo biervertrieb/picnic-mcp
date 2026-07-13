@@ -2,7 +2,14 @@
   "name": "picnic-mcp",
   "version": "1.0.0",
   "description": "MCP server for the Picnic online supermarket API",
-  "main": "dist/index.js",
+  "main": "dist/server.js",
+  "types": "dist/server.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
+  },
   "bin": {
     "picnic-mcp": "dist/index.js"
   },
@@ -10,7 +17,8 @@
     "dist",
     "README.md",
     "LICENSE",
-    ".env.example"
+    ".env.example",
+    "scripts/get-auth-key.mjs"
   ],
   "type": "module",
   "engines": {
@@ -24,10 +32,11 @@
     "prestart": "npm run build",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
-    "get-auth-key": "tsx scripts/get-auth-key.mjs",
+    "get-auth-key": "node scripts/get-auth-key.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.ts",
+    "test:package": "node scripts/verify-package.mjs",
     "test:all": "npm test && npm run test:integration",
     "coverage": "vitest run --coverage",
     "prepack": "npm run build"

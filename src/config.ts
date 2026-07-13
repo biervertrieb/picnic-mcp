@@ -1,9 +1,9 @@
 import dotenv from "dotenv";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { z } from "zod";
 
 dotenv.config({
-  path: fileURLToPath(new URL("../.env", import.meta.url)),
+  path: process.env.PICNIC_ENV_FILE || path.resolve(process.cwd(), ".env"),
   quiet: true,
 });
 

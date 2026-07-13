@@ -37,6 +37,28 @@ describe("catalog tools", () => {
     expect(result.content[0].text).toContain("ID: s123");
   });
 
+  it("bounds product search responses", async () => {
+    mockClient.catalog.search.mockResolvedValue(
+      Array.from({ length: 3 }, (_, index) => ({
+        id: `s${index}`,
+        name: `Product ${index}`,
+        display_price: 100 + index,
+        unit_quantity: "1 item",
+      })),
+    );
+
+    const result = await server.callTool("search_products", {
+      query: "product",
+      limit: 2,
+    });
+
+    expect((result as any).structuredContent).toMatchObject({
+      total: 3,
+      truncated: true,
+    });
+    expect((result as any).structuredContent.results).toHaveLength(2);
+  });
+
   it("cleans product markup, deduplicates details, and shows bundle IDs", async () => {
     mockClient.catalog.getProductDetails.mockResolvedValue({
       name: "Bananas",

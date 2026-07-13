@@ -17,10 +17,19 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
         query: searchQuerySchema.describe(
           "Search term, e.g. 'milk' or 'affligem'",
         ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .default(20)
+          .describe("Maximum results to return (default: 20, max: 50)"),
       }),
       outputSchema: z.object({
         query: z.string(),
         total: z.number().int(),
+        truncated: z.boolean(),
         results: z.array(
           z.object({
             id: z.string(),
@@ -31,7 +40,7 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
         ),
       }),
     },
-    async ({ query }) => {
+    async ({ query, limit }) => {
       try {
         await context.picnic.validateAuth();
         const client = context.picnic.getClient();
@@ -42,11 +51,17 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
             content: [
               { type: "text", text: `No products found for "${query}".` },
             ],
-            structuredContent: { query, total: 0, results: [] },
+            structuredContent: {
+              query,
+              total: 0,
+              truncated: false,
+              results: [],
+            },
           };
         }
 
-        const lines = results.map((r, i: number) => {
+        const shown = results.slice(0, limit ?? 20);
+        const lines = shown.map((r, i: number) => {
           const price = formatPrice(r.display_price);
           return `${i + 1}. ${r.name} — ${price} (${r.unit_quantity}) · ID: ${r.id}`;
         });
@@ -54,7 +69,8 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
         const structuredContent = {
           query,
           total: results.length,
-          results: results.map((result) => ({
+          truncated: results.length > shown.length,
+          results: shown.map((result) => ({
             id: result.id,
             name: result.name,
             price: result.display_price,
@@ -65,7 +81,7 @@ export function registerSearchProducts(server: McpServer, context: AppContext) {
           content: [
             {
               type: "text",
-              text: `Found ${results.length} result${results.length === 1 ? "" : "s"} for "${query}":\n\n${lines.join("\n")}`,
+              text: `Found ${results.length} result${results.length === 1 ? "" : "s"} for "${query}"${results.length > shown.length ? `; showing ${shown.length}` : ""}:\n\n${lines.join("\n")}`,
             },
           ],
           structuredContent,
